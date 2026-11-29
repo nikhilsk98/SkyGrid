@@ -1,4 +1,7 @@
 .env
+
+# Go build output
+bin/
 results/
 *.csv
 !experiments/**/*.example.csv

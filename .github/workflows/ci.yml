@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Go jobs are skipped (but still pass) until go.mod exists, so this workflow
+  # can be merged before any Go code lands.
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        if: hashFiles('go.mod') != ''
+        with:
+          go-version-file: go.mod
+
+      - name: golangci-lint
+        if: hashFiles('go.mod') != ''
+        uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.15
+
+  test:
+    name: Build and test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        if: hashFiles('go.mod') != ''
+        with:
+          go-version-file: go.mod
+
+      - name: Build
+        if: hashFiles('go.mod') != ''
+        run: go build ./...
+
+      - name: Vet
+        if: hashFiles('go.mod') != ''
+        run: go vet ./...
+
+      - name: Test
+        if: hashFiles('go.mod') != ''
+        run: go test -race -count=1 ./...
+
+  # Phase 0 checkpoint: databases come up, migrations apply, 2PC is enabled.
+  verify-setup:
+    name: Verify database setup
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Start databases
+        run: |
+          cp .env.example .env
+          make up
+
+      - name: Run checkpoint
+        run: make verify
+
+      - name: Container logs on failure
+        if: failure()
+        run: docker compose logs
+
+      - name: Tear down
+        if: always()
+        run: docker compose down -v

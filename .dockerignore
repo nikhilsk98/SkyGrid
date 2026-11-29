@@ -1,0 +1,10 @@
+.git
+.github
+.env
+bin/
+results/
+experiments/
+infra/
+docs/
+migrations/
+**/*_test.go

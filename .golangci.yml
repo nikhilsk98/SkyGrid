@@ -1,0 +1,84 @@
+version: "2"
+
+run:
+  timeout: 5m
+  tests: true
+
+linters:
+  default: none
+  enable:
+    # Core correctness (gosimple and stylecheck are part of staticcheck in v2).
+    - errcheck
+    - govet
+    - ineffassign
+    - staticcheck
+    - unused
+    # Bugs that matter for a DB-heavy, concurrent service.
+    - bodyclose       # unclosed HTTP response bodies
+    - rowserrcheck    # rows.Err() not checked after iteration
+    - sqlclosecheck   # sql.Rows / sql.Stmt not closed
+    - noctx           # HTTP requests / DB calls without a context
+    - contextcheck    # functions that drop the incoming context
+    - errorlint       # %w wrapping, errors.Is / errors.As instead of ==
+    - nilerr          # returning nil while holding a non-nil error
+    - copyloopvar     # redundant loop-variable copies
+    - durationcheck   # multiplying two time.Durations
+    - gosec           # basic security checks
+    # Hygiene.
+    - misspell
+    - unconvert
+    - unparam
+    - revive
+
+  settings:
+    errcheck:
+      check-type-assertions: true
+    govet:
+      enable-all: true
+      disable:
+        - fieldalignment   # too noisy for little benefit
+        - shadow           # `err` shadowing is idiomatic
+    gosec:
+      excludes:
+        - G104   # unhandled errors; errcheck already covers this
+    staticcheck:
+      checks: ["all", "-ST1000"]   # don't require package comments
+    revive:
+      rules:
+        - name: exported
+          disabled: true           # internal services; doc comments optional
+    misspell:
+      locale: US
+
+  exclusions:
+    generated: lax
+    presets:
+      - comments
+      - std-error-handling
+    rules:
+      # Tests may ignore errors and use weak crypto/rand freely.
+      - path: _test\.go
+        linters:
+          - errcheck
+          - gosec
+          - unparam
+          - noctx
+      # The simulator generates load with math/rand on purpose.
+      - path: ^cmd/simulator/
+        text: "G404"
+        linters:
+          - gosec
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    gofmt:
+      simplify: true
+  exclusions:
+    generated: lax
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

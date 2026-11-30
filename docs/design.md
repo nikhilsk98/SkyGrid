@@ -11,7 +11,9 @@ team agreement, and update this file when you do.
   each 20 x 25 cells).
   - `region_w = width / region_cols`, `region_h = height / region_rows`
   - `region_id = (y / region_h) * region_cols + (x / region_w)` (integer division)
-- Shards are 0-based (`shard-0` ... `shard-3`).
+- Shards are 0-based: shard IDs are exactly `0 .. n-1`, where `n` is the
+  number of shards in `config/skygrid.yaml` (the default config has four,
+  `shard-0` ... `shard-3`).
 - `region -> shard` comes **only** from `routing_table`; never hard-code it.
 
 ## 2. Path rule (deterministic)
@@ -29,9 +31,18 @@ same input. Keep this in one shared function with unit tests.
 - `slot = unix_ms / slot_duration_ms` (integer division), where `unix_ms` is
   wall-clock Unix time in milliseconds. With the default 1000 ms slots, slot
   `1795000000` starts at `unix_ms = 1795000000000`.
-- Clients request slots in the future. The coordinator computes the current
-  slot from its own clock and rejects a `start_slot` earlier than the current
-  slot with `400 INVALID`. `start_slot` equal to the current slot is accepted.
+- Clients request slots in the future. The coordinator computes
+  `current_slot` from its own clock and accepts a requested `start_slot` only
+  inside the window
+
+      current_slot - clock_skew_tolerance_slots <= start_slot <= current_slot + max_future_slots
+
+  (`coordinator.clock_skew_tolerance_slots`, default 2;
+  `coordinator.max_future_slots`, default 3600). A request outside the window
+  is rejected with `400 INVALID`.
+- If `unique_violation` retries (section 5) push `start_slot` past the upper
+  bound, the request fails with `409 CONFLICT` and reason
+  `start_slot window exhausted`.
 - Every host's clock must be NTP-synced; skew between the simulator and the
   coordinator shows up directly as rejected or late requests.
 
@@ -52,6 +63,9 @@ same input. Keep this in one shared function with unit tests.
   at most 150 characters, so the GID never needs escaping and always fits in
   Postgres's 199-byte GID limit:
   `8 ("skygrid:") + 150 + 1 + 19 (max int64) + 1 + 20 (max uint64) = 199`.
+- Deployment rule: every running coordinator must have a unique
+  `coordinator.id`, and a host's clock must not move backwards across a
+  coordinator restart. `txn_id` uniqueness depends on both.
 - Postgres prepared-transaction GID: `skygrid:<txn_id>`.
   The recovery service only touches GIDs starting with `skygrid:`.
 
@@ -59,6 +73,11 @@ same input. Keep this in one shared function with unit tests.
 
 ### Single-shard path
 One ordinary transaction on that shard. No decision log entry.
+
+### Flights are best-effort
+The `flights` row is written to the metadata DB **after** the shard commit.
+A failed write is logged and does not fail the request: the reservation rows
+on the shards are the source of truth, and the `flights` table is history.
 
 ### Multi-shard path (2PC)
 1. Sort participating shards by `shard_id` ascending (prevents lock-order deadlocks).
@@ -89,7 +108,7 @@ One ordinary transaction on that shard. No decision log entry.
 |---|---|---|
 | `lock_not_available` (55P03) | Cell held by an in-flight txn | Abort, back off, retry the **same** path |
 | `unique_violation` (23505) | Cell already committed to another drone | Abort, retry with `start_slot + 1` (drone delays departure) |
-| Shard unreachable | Failure | Abort, return 503 after retries |
+| Shard unreachable or connection error | Failure | Abort, back off, retry the **same** path within the same `max_attempts` budget (retry reason `shard_error`) |
 
 Backoff ("full jitter"): before attempt `n` (`n >= 2`), wait a uniformly
 random duration in
@@ -102,17 +121,29 @@ attempt 2, then 20, 40, 80, and 160 ms before attempt 6; it never exceeds
 
 Attempt budget: `coordinator.max_attempts` is the total number of attempts per
 request, **including the first** (`max_attempts = 1` means no retries). The
-`lock_not_available` and `unique_violation` retries share this single budget;
-each retry of either kind uses one attempt. When the last attempt fails with a
-conflict, return 409 with `attempts = max_attempts`.
+`lock_not_available`, `unique_violation` and shard-error retries share this
+single budget; each retry of any kind uses one attempt. Each attempt uses a
+**new** `txn_id`. When the budget is exhausted, the **last** attempt decides
+the answer: if it failed with a shard error, return 503; if it failed with a
+conflict, return 409. Either way `attempts = max_attempts`.
+
+The whole request, all attempts and backoffs included, is bounded by
+`coordinator.request_timeout_ms` (default 5000, must exceed
+`lock_timeout_ms`). Running out of time returns 503.
 
 ## 6. Safety invariants (checked by `cmd/checker/`)
 
 1. No `(cell_id, time_slot)` appears on more than one shard (the PK already
    prevents duplicates within a shard).
-2. Every row for a `txn_id` is either fully present on all its shards or absent
-   everywhere (atomicity).
-3. After recovery has run, no `skygrid:*` prepared transactions remain.
+2. Every reservation's `region_id` equals `RegionOfCell(cell_id)`.
+3. Every row for a `txn_id` is either fully present on all its shards or absent
+   everywhere (atomicity). Concretely, the rows for a flight equal exactly
+   `Path(from, to, start_slot)`, and a `txn_id` whose decision is `ABORT` has
+   no rows.
+4. After recovery has run, no `skygrid:*` prepared transactions remain.
+
+Reservations without a `flights` row are a **warning**, not a violation,
+because flights are written best-effort (section 4).
 
 ## 7. Metric names (fixed now so the dashboard works later)
 

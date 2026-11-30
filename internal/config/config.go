@@ -62,6 +62,14 @@ type Coordinator struct {
 	BackoffMaxMS     int    `yaml:"backoff_max_ms" json:"backoff_max_ms"`
 	RoutingRefreshMS int    `yaml:"routing_refresh_ms" json:"routing_refresh_ms"`
 	PoolSizePerShard int    `yaml:"pool_size_per_shard" json:"pool_size_per_shard"`
+	// MaxFutureSlots is how far ahead of the current slot a start_slot may be
+	// (requests and retries beyond it are rejected).
+	MaxFutureSlots int `yaml:"max_future_slots" json:"max_future_slots"`
+	// ClockSkewToleranceSlots is how far behind the current slot a requested
+	// start_slot may be before it is rejected as "in the past".
+	ClockSkewToleranceSlots int `yaml:"clock_skew_tolerance_slots" json:"clock_skew_tolerance_slots"`
+	// RequestTimeoutMS bounds the whole /reserve request, all attempts included.
+	RequestTimeoutMS int `yaml:"request_timeout_ms" json:"request_timeout_ms"`
 }
 
 // LockTimeout is the Postgres lock_timeout used inside reservation transactions.
@@ -72,6 +80,9 @@ func (c Coordinator) BackoffBase() time.Duration { return ms(c.BackoffBaseMS) }
 
 // BackoffMax is the upper bound of any retry backoff.
 func (c Coordinator) BackoffMax() time.Duration { return ms(c.BackoffMaxMS) }
+
+// RequestTimeout bounds one /reserve request, including every retry.
+func (c Coordinator) RequestTimeout() time.Duration { return ms(c.RequestTimeoutMS) }
 
 // RoutingRefresh is how often the coordinator checks routing_version.
 func (c Coordinator) RoutingRefresh() time.Duration { return ms(c.RoutingRefreshMS) }

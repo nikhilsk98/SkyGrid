@@ -47,6 +47,7 @@ func TestLoadRepoConfig(t *testing.T) {
 		Coordinator: Coordinator{
 			ID: "coord-1", ListenAddr: ":8080", LockTimeoutMS: 100, MaxAttempts: 5,
 			BackoffBaseMS: 10, BackoffMaxMS: 200, RoutingRefreshMS: 1000, PoolSizePerShard: 20,
+			MaxFutureSlots: 3600, ClockSkewToleranceSlots: 2, RequestTimeoutMS: 5000,
 		},
 		Recovery: Recovery{ScanIntervalMS: 2000, PreparedAgeThresholdMS: 5000},
 		Simulator: Simulator{
@@ -111,6 +112,7 @@ func TestDurations(t *testing.T) {
 		{"backoff base", cfg.Coordinator.BackoffBase(), 10 * time.Millisecond},
 		{"backoff max", cfg.Coordinator.BackoffMax(), 200 * time.Millisecond},
 		{"routing refresh", cfg.Coordinator.RoutingRefresh(), time.Second},
+		{"request timeout", cfg.Coordinator.RequestTimeout(), 5 * time.Second},
 		{"scan interval", cfg.Recovery.ScanInterval(), 2 * time.Second},
 		{"prepared age", cfg.Recovery.PreparedAgeThreshold(), 5 * time.Second},
 		{"sim duration", cfg.Simulator.Duration(), time.Minute},
@@ -245,6 +247,11 @@ func TestValidateFailures(t *testing.T) {
 		{"backoff max < base", func(c *Config) { c.Coordinator.BackoffMaxMS = 5 }, "backoff_max_ms (5) must be >= coordinator.backoff_base_ms (10)"},
 		{"zero routing refresh", func(c *Config) { c.Coordinator.RoutingRefreshMS = 0 }, "coordinator.routing_refresh_ms must be positive"},
 		{"zero pool", func(c *Config) { c.Coordinator.PoolSizePerShard = 0 }, "coordinator.pool_size_per_shard must be positive"},
+		{"zero max future slots", func(c *Config) { c.Coordinator.MaxFutureSlots = 0 }, "coordinator.max_future_slots must be at least 1"},
+		{"negative skew tolerance", func(c *Config) { c.Coordinator.ClockSkewToleranceSlots = -1 }, "coordinator.clock_skew_tolerance_slots must be >= 0"},
+		{"zero request timeout", func(c *Config) { c.Coordinator.RequestTimeoutMS = 0 }, "coordinator.request_timeout_ms must be positive"},
+		{"request timeout equals lock timeout", func(c *Config) { c.Coordinator.RequestTimeoutMS = 100 }, "request_timeout_ms (100) must be greater than coordinator.lock_timeout_ms (100)"},
+		{"request timeout below lock timeout", func(c *Config) { c.Coordinator.RequestTimeoutMS = 50 }, "must be greater than coordinator.lock_timeout_ms"},
 		{"zero scan interval", func(c *Config) { c.Recovery.ScanIntervalMS = 0 }, "recovery.scan_interval_ms must be positive"},
 		{"negative age", func(c *Config) { c.Recovery.PreparedAgeThresholdMS = -1 }, "recovery.prepared_age_threshold_ms must be positive"},
 		{"bad url", func(c *Config) { c.Simulator.CoordinatorURL = "localhost:8080" }, "simulator.coordinator_url"},
@@ -373,5 +380,48 @@ func TestLoggingNeverLeaksPasswords(t *testing.T) {
 	}
 	if !strings.Contains(out, "u:xxxxx@meta") || !strings.Contains(out, "u:xxxxx@s0") {
 		t.Errorf("log output missing redacted DSNs: %s", out)
+	}
+}
+
+func TestStartSlotWindowEnvOverrides(t *testing.T) {
+	tests := []struct {
+		key   string
+		val   string
+		check func(Coordinator) bool
+	}{
+		{"SKYGRID_COORDINATOR_MAX_FUTURE_SLOTS", "60", func(c Coordinator) bool { return c.MaxFutureSlots == 60 }},
+		{"SKYGRID_COORDINATOR_CLOCK_SKEW_TOLERANCE_SLOTS", "0", func(c Coordinator) bool { return c.ClockSkewToleranceSlots == 0 }},
+		{"SKYGRID_COORDINATOR_REQUEST_TIMEOUT_MS", "2500", func(c Coordinator) bool {
+			return c.RequestTimeoutMS == 2500 && c.RequestTimeout() == 2500*time.Millisecond
+		}},
+	}
+	for _, tt := range tests {
+		cfg, err := Parse(readRepoConfig(t), mapEnv(map[string]string{tt.key: tt.val}))
+		if err != nil {
+			t.Fatalf("%s=%s: %v", tt.key, tt.val, err)
+		}
+		if !tt.check(cfg.Coordinator) {
+			t.Errorf("%s=%s not applied: %+v", tt.key, tt.val, cfg.Coordinator)
+		}
+	}
+}
+
+func TestStartSlotWindowInvalidEnv(t *testing.T) {
+	tests := map[string]string{
+		"SKYGRID_COORDINATOR_MAX_FUTURE_SLOTS":           "0",
+		"SKYGRID_COORDINATOR_CLOCK_SKEW_TOLERANCE_SLOTS": "-1",
+		"SKYGRID_COORDINATOR_REQUEST_TIMEOUT_MS":         "100", // not greater than lock_timeout_ms
+	}
+	for key, val := range tests {
+		if _, err := Parse(readRepoConfig(t), mapEnv(map[string]string{key: val})); err == nil {
+			t.Errorf("%s=%s: Parse succeeded, want validation error", key, val)
+		}
+	}
+}
+
+func TestNewCoordinatorKeysAreKnown(t *testing.T) {
+	typo := strings.Replace(string(readRepoConfig(t)), "max_future_slots:", "max_future_slot:", 1)
+	if _, err := Parse([]byte(typo), noEnv); err == nil {
+		t.Error("misspelled max_future_slots accepted, want unknown-field error")
 	}
 }

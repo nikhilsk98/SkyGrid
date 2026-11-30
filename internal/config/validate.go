@@ -67,6 +67,16 @@ func (c *Config) Validate() error {
 	if co.PoolSizePerShard > math.MaxInt32 {
 		add("coordinator.pool_size_per_shard (%d) is too large", co.PoolSizePerShard)
 	}
+	if co.MaxFutureSlots < 1 {
+		add("coordinator.max_future_slots must be at least 1, got %d", co.MaxFutureSlots)
+	}
+	if co.ClockSkewToleranceSlots < 0 {
+		add("coordinator.clock_skew_tolerance_slots must be >= 0, got %d", co.ClockSkewToleranceSlots)
+	}
+	positive("coordinator.request_timeout_ms", co.RequestTimeoutMS)
+	if co.RequestTimeoutMS > 0 && co.LockTimeoutMS > 0 && co.RequestTimeoutMS <= co.LockTimeoutMS {
+		add("coordinator.request_timeout_ms (%d) must be greater than coordinator.lock_timeout_ms (%d)", co.RequestTimeoutMS, co.LockTimeoutMS)
+	}
 
 	// recovery
 	positive("recovery.scan_interval_ms", c.Recovery.ScanIntervalMS)

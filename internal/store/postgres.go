@@ -1,0 +1,126 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"math"
+	"strconv"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/nikhilsk98/SkyGrid/internal/config"
+	"github.com/nikhilsk98/SkyGrid/internal/db"
+)
+
+// insertSQL inserts one attempt's rows in a single statement (one round trip).
+// ORDER BY gives every transaction the same lock order, which avoids
+// deadlocks between overlapping paths.
+const insertSQL = `
+INSERT INTO reservations (cell_id, time_slot, region_id, drone_id, txn_id)
+SELECT c, s, r, $4, $5
+FROM unnest($1::int[], $2::bigint[], $3::int[]) AS t(c, s, r)
+ORDER BY c, s`
+
+// setLockTimeoutSQL is the parameterized form of SET LOCAL lock_timeout
+// (SET cannot take a $ parameter). The third argument "true" makes it local
+// to the current transaction.
+const setLockTimeoutSQL = `SELECT set_config('lock_timeout', $1, true)`
+
+// errNotConnected is wrapped in a ShardError when a shard was unreachable at
+// startup and therefore has no pool.
+var errNotConnected = errors.New("not connected (unreachable at startup)")
+
+// Postgres is the Store backed by one pgx pool per shard.
+type Postgres struct {
+	pools map[int]*pgxpool.Pool // shard ID -> pool; nil if unreachable at startup
+}
+
+// NewPostgres opens one pool per configured shard. It fails only if shard 0
+// is unreachable; any other unreachable shard is logged as a warning (Phase 1
+// only uses shard 0) and every Reserve on it returns a ShardError.
+func NewPostgres(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Postgres, error) {
+	size := cfg.Coordinator.PoolSizePerShard
+	if size <= 0 || size > math.MaxInt32 {
+		return nil, fmt.Errorf("store: invalid pool_size_per_shard %d", size)
+	}
+	p := &Postgres{pools: make(map[int]*pgxpool.Pool, len(cfg.Shards))}
+	for _, sh := range cfg.Shards {
+		pool, err := db.NewPool(ctx, sh.DSN, int32(size)) // #nosec G115 -- range checked above
+		if err != nil {
+			if sh.ID == 0 {
+				p.Close()
+				return nil, fmt.Errorf("store: shard 0: %w", err)
+			}
+			log.Warn("shard unreachable at startup", slog.Int("shard", sh.ID), slog.Any("error", err))
+			p.pools[sh.ID] = nil
+			continue
+		}
+		p.pools[sh.ID] = pool
+	}
+	return p, nil
+}
+
+// Reserve implements Store: BEGIN; set lock_timeout; INSERT all rows; COMMIT.
+// Any error rolls the transaction back.
+func (p *Postgres) Reserve(ctx context.Context, shardID int, req Request) error {
+	pool, known := p.pools[shardID]
+	if !known {
+		return &ShardError{ShardID: shardID, Err: errors.New("unknown shard")}
+	}
+	if pool == nil {
+		return &ShardError{ShardID: shardID, Err: errNotConnected}
+	}
+	return classify(ctx, shardID, reserveTx(ctx, pool, req))
+}
+
+func reserveTx(ctx context.Context, pool *pgxpool.Pool, req Request) (err error) {
+	cells := make([]int32, len(req.Rows))
+	slots := make([]int64, len(req.Rows))
+	regions := make([]int32, len(req.Rows))
+	for i, r := range req.Rows {
+		if r.CellID < 0 || r.CellID > math.MaxInt32 || r.RegionID < 0 || r.RegionID > math.MaxInt32 {
+			return fmt.Errorf("row %d: cell %d / region %d out of INTEGER range", i, r.CellID, r.RegionID)
+		}
+		cells[i] = int32(r.CellID)     // #nosec G115 -- range checked above
+		regions[i] = int32(r.RegionID) // #nosec G115 -- range checked above
+		slots[i] = r.TimeSlot
+	}
+	if req.DroneID < 0 || req.DroneID > math.MaxInt32 {
+		return fmt.Errorf("drone_id %d out of INTEGER range", req.DroneID)
+	}
+	lockTimeout := strconv.FormatInt(req.LockTimeout.Milliseconds(), 10) + "ms"
+
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			// Rollback errors are ignored: the original error matters more,
+			// and a broken connection is discarded by the pool anyway.
+			_ = tx.Rollback(context.WithoutCancel(ctx))
+		}
+	}()
+
+	if _, err = tx.Exec(ctx, setLockTimeoutSQL, lockTimeout); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, insertSQL, cells, slots, regions, int32(req.DroneID), req.TxnID); err != nil { // #nosec G115 -- range checked above
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// Close closes every pool.
+func (p *Postgres) Close() {
+	for _, pool := range p.pools {
+		if pool != nil {
+			pool.Close()
+		}
+	}
+}
+
+// Compile-time check that Postgres implements Store.
+var _ Store = (*Postgres)(nil)

@@ -31,6 +31,9 @@ coordinator:
   backoff_max_ms: 200
   routing_refresh_ms: 1000   # how often to check routing_version
   pool_size_per_shard: 20
+  max_future_slots: 3600            # start_slot may be at most this many slots ahead
+  clock_skew_tolerance_slots: 2     # ...and at most this many slots behind the current slot
+  request_timeout_ms: 5000          # whole /reserve request, all attempts; must exceed lock_timeout_ms
 
 recovery:
   scan_interval_ms: 2000

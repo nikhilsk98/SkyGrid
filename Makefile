@@ -1,4 +1,4 @@
-.PHONY: up down reset verify logs psql-meta psql-shard lint fmt build test docker-build
+.PHONY: up down reset verify logs psql-meta psql-shard lint fmt build test docker-build run-coordinator run-simulator check test-integration checkpoint1
 
 up:
 	docker compose up -d --wait
@@ -45,9 +45,30 @@ build:
 test:
 	go test -race ./...
 
+# Unit + integration tests. Needs `make up`; tests use throwaway skygrid_t_* databases.
+test-integration:
+	SKYGRID_INTEGRATION=1 go test -race -count=1 ./...
+
 # One image per binary, tagged skygrid-<service>:dev (native architecture).
 docker-build:
 	@for s in $(SERVICES); do \
 		echo "docker build skygrid-$$s:dev"; \
 		docker build -f deploy/Dockerfile --build-arg SERVICE=$$s -t skygrid-$$s:dev . || exit 1; \
 	done
+
+# Serve the coordinator on coordinator.listen_addr (needs `make up`).
+run-coordinator:
+	go run ./cmd/coordinator
+
+# Generate load against a running coordinator, e.g. make run-simulator ARGS="-hot-spot -duration 30s".
+run-simulator:
+	go run ./cmd/simulator $(ARGS)
+
+# Verify the safety invariants on every shard (exit 0 clean, 1 violations, 2 error).
+check:
+	go run ./cmd/checker $(ARGS)
+
+# Phase 1 checkpoint: uniform + hot-spot load runs, each followed by the checker.
+# SHORT=1 runs a 5 s version (used in CI). Wipes the dev databases.
+checkpoint1:
+	./scripts/phase1_checkpoint.sh

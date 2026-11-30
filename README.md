@@ -28,6 +28,15 @@ internal/        shared Go packages
   grid/          grid math and the shared path rule (design.md sections 1-2)
   txnid/         transaction IDs and prepared-transaction GIDs (section 3)
   db/            pgx connection pools
+  store/         reserves rows on a shard; typed lock/taken/shard errors
+  router/        region -> shard (Phase 1: everything on shard 0)
+  metadata/      metadata DB client (health ping, best-effort flights)
+  retry/         full-jitter backoff (section 5)
+  reserve/       the reservation algorithm: validate, path, retry policy
+  httpapi/       POST /reserve and GET /health (docs/api.md)
+  sim/           simulator workload, open-loop runner, CSV/summary output
+  checker/       safety invariant checks (section 6)
+  testdb/        throwaway databases for integration tests
 deploy/          Dockerfile for all binaries (ARG SERVICE)
 infra/terraform/ AWS deployment (Phase 4)
 experiments/     experiment configs, runners, results (Phases 4-5)
@@ -52,6 +61,31 @@ make psql-shard N=2   # open psql on shard-2
 make logs             # follow container logs
 make reset            # wipe all data and re-run migrations
 make down             # stop everything
+make build            # build every binary into bin/
+make test             # unit tests
+make test-integration # unit + integration tests (needs make up; uses throwaway DBs)
+make lint             # golangci-lint, same as CI
+make run-coordinator  # serve /reserve and /health on :8080
+make run-simulator ARGS="-hot-spot -duration 30s"   # load against a running coordinator
+make check            # safety checker (exit 0 clean, 1 violations, 2 error)
+make checkpoint1      # Phase 1 checkpoint (SHORT=1 for a 5 s version); wipes dev data
+```
+
+## Run Phase 1 locally
+
+```bash
+make up                       # databases
+make run-coordinator          # terminal 1: coordinator on :8080
+curl -s localhost:8080/health # {"status":"ok"}
+make run-simulator ARGS="-duration 20s -rate 100"   # terminal 2: load; results in results/<run>/
+make check                    # zero violations expected
+```
+
+Or run the whole checkpoint, which resets the databases, runs a uniform and a
+hot-spot load test with the checker after each, and prints them side by side:
+
+```bash
+make checkpoint1              # about 2 minutes; SHORT=1 make checkpoint1 for a quick run
 ```
 
 Ports: metadata `5440`, shards `5450`-`5453` (user/password `skygrid` locally).
@@ -67,7 +101,7 @@ Ports: metadata `5440`, shards `5450`-`5453` (user/password `skygrid` locally).
 ## Phase checklist
 
 - [ ] 0: Setup and contracts (`make verify` passes on every laptop)
-- [ ] 1: Single-shard core
+- [x] 1: Single-shard core
 - [ ] 2: Sharding and 2PC
 - [ ] 3: Fault tolerance
 - [ ] 4: Observability and cloud

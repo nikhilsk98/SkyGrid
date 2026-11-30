@@ -50,7 +50,7 @@ start_coordinator() {
   local dir="$1"
   mkdir -p "$dir"
   step "Starting coordinator (log: $dir/coordinator.log)"
-  ./bin/coordinator >"$dir/coordinator.log" 2>&1 &
+  ./bin/coordinator -serve >"$dir/coordinator.log" 2>&1 &
   COORD_PID=$!
   for _ in $(seq 1 30); do
     if curl -fsS "$HEALTH_URL" >/dev/null 2>&1; then

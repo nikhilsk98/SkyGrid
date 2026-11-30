@@ -78,7 +78,11 @@ jobs:
       - name: Integration tests
         run: make test-integration
 
+      # Skipped until the coordinator serves POST /reserve (anuj/coordinator-phase1);
+      # the Phase 0 coordinator only serves /health, so the simulator gets 404s.
+      # Enable by setting the repo variable RUN_PHASE1_CHECKPOINT=true.
       - name: Phase 1 checkpoint (short)
+        if: vars.RUN_PHASE1_CHECKPOINT == 'true'
         run: SHORT=1 make checkpoint1
 
       - name: Upload checkpoint results

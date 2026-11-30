@@ -55,12 +55,17 @@ jobs:
         if: hashFiles('go.mod') != ''
         run: go test -race -count=1 ./...
 
-  # Phase 0 checkpoint: databases come up, migrations apply, 2PC is enabled.
+  # Phase 0 checkpoint (databases come up, migrations apply, 2PC is enabled),
+  # then the integration tests and a short Phase 1 checkpoint against them.
   verify-setup:
     name: Verify database setup
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
 
       - name: Start databases
         run: |
@@ -69,6 +74,24 @@ jobs:
 
       - name: Run checkpoint
         run: make verify
+
+      - name: Integration tests
+        run: make test-integration
+
+      # Skipped until the coordinator serves POST /reserve (anuj/coordinator-phase1);
+      # the Phase 0 coordinator only serves /health, so the simulator gets 404s.
+      # Enable by setting the repo variable RUN_PHASE1_CHECKPOINT=true.
+      - name: Phase 1 checkpoint (short)
+        if: vars.RUN_PHASE1_CHECKPOINT == 'true'
+        run: SHORT=1 make checkpoint1
+
+      - name: Upload checkpoint results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase1-checkpoint-results
+          path: results/
+          if-no-files-found: ignore
 
       - name: Container logs on failure
         if: failure()

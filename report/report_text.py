@@ -41,7 +41,7 @@ every shard and the decision log after each run.
         ["E3 placement", "Does keeping neighbors together reduce 2PC?",
          f"2PC share {f(sc.get('cross_share_pct'), 1)}% → {f(nb.get('cross_share_pct'), 1)}%; p50 {f(sc.get('all_p50_ms'))} → {f(nb.get('all_p50_ms'))} ms"],
         ["E4 scaling", "How does throughput change with 1/2/4 shards?",
-         f"answered {f(s1.get('throughput_rps'))} / {f(s2.get('throughput_rps'))} / {f(s4.get('throughput_rps'))} req/s at 600 offered; p99 {f(s1.get('all_p99_ms'))} / {f(s2.get('all_p99_ms'))} / {f(s4.get('all_p99_ms'))} ms"],
+         f"answered {f(s1.get('throughput_rps'))} / {f(s2.get('throughput_rps'))} / {f(s4.get('throughput_rps'))} req/s with 300 closed-loop clients (up to 600 req/s); p99 {f(s1.get('all_p99_ms'))} / {f(s2.get('all_p99_ms'))} / {f(s4.get('all_p99_ms'))} ms"],
         ["E5 coordinator failure", "Are in-doubt transactions resolved, and how fast?",
          f"{len(pr) + len(de)}/{len(pr) + len(de)} local crashes resolved in {f(min([r['time_to_resolve_ms'] for r in pr + de]) / 1000, 1)}-{f(max([r['time_to_resolve_ms'] for r in pr + de]) / 1000, 1)} s; AWS task stop: full strength again in {f(aws5.get('inj_seconds_to_full_strength'))} s, checker clean {sum(1 for r in r5 if r['checker_ok'] and r['violations'] == 0)}/{len(r5)}"],
     ]
@@ -126,7 +126,7 @@ with no code change; at 25% cross-region the latency effect is small (p50 {f(sc.
     # ---------------------------------------------------------------- E4
     out.append('<h2>E4: scaling with shards (AWS)</h2>')
     out.append("""<p><b>Purpose &amp; trade-off.</b> We test whether more shards raise throughput, given that on the same grid more shards also mean more paths that cross shards.</p>""")
-    out.append(f"""<p><b>Setup.</b> Neighbor placement, 25% cross-region, 300 closed-loop users × 2 req/s (600 offered).
+    out.append(f"""<p><b>Setup.</b> Neighbor placement, 25% cross-region, with 300 closed-loop clients × 2 req/s (up to 600 req/s).
 1 / 2 / 4 shards in use with 1 / 2 / 2 coordinators.</p>""")
     out.append(fig("e4_scaling", "Server-side throughput (answered and reserved per second) and latency per setup. Mean of 3 runs, dots = runs."))
     rows = []

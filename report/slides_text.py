@@ -57,23 +57,23 @@ def slides_body(n, H) -> str:
     s.append("""<h2>The problem</h2><div class="cols"><div><ul>
       <li>Drones reserve every <b>(cell, time slot)</b> on their path before flying</li>
       <li>100 × 100 grid, 1-second slots, 20 logical regions</li>
-      <li><b>Safety:</b> no two drones ever hold the same cell at the same time, even when coordinators crash</li>
+      <li><b>Safety:</b> no two drones hold the same cell at the same time, even across crashes</li>
       <li>Paths cross regions, and regions live on different shards</li></ul></div>
-      <div><div class="box">Why it is interesting: a crisp, checkable invariant, natural hot spots, and partitioned data that forces <b>distributed transactions</b>.</div></div></div>""")
+      <div><div class="box">Checkable invariant + hot spots + partitioned data = <b>distributed transactions</b>.</div></div></div>""")
 
     s.append(f"""<h2>Architecture</h2>{ARCH_SVG}
-      <p class="small muted">20 regions → N shards through a versioned routing table (scattered or neighbor placement). Coordinators are stateless; Postgres enforces the unique (cell, slot) key on each shard.</p>""")
+      <p class="small muted">20 regions → N shards via a versioned routing table. Stateless coordinators; Postgres enforces the unique (cell, slot) key.</p>""")
 
     s.append(f"""<h2>Reservation protocol: 2PC + decision log + recovery race</h2>{PROTOCOL_SVG}
-      <p class="small">One shard: local transaction. Several shards: PREPARE everywhere, then the decision insert is the commit point. Presumed abort: no decision means ABORT. Recovery and coordinator race on the same primary key, and the loser follows the stored decision.</p>""")
+      <p class="small">Presumed abort: no decision means ABORT. Recovery and coordinator race on one primary key; the loser follows the winner.</p>""")
 
     s.append("""<h2>AWS deployment (lab account, cost-aware)</h2><div class="cols"><div><ul>
       <li>ECS Fargate, <b>ARM64</b>, us-east-1</li>
       <li>Postgres 16 as Fargate tasks: metadata + 4 shards (0.5 vCPU / 1 GB)</li>
       <li>Coordinators behind an ALB; recovery + ops services</li>
-      <li>No NAT, RDS or service discovery (denied in the lab): DB IPs passed in by a two-stage deploy</li></ul></div>
+      <li>No NAT, RDS or service discovery (lab limits)</li></ul></div>
       <div><ul><li>Prometheus + Grafana on the laptop scrape the tasks</li>
-      <li>Every session: <code>deploy.sh</code> → experiments → <code>destroy.sh</code> + leftover check, under a <code>trap</code></li>
+      <li><code>deploy.sh</code> → experiments → <code>destroy.sh</code> under a <code>trap</code></li>
       <li>Estimated spend: <b>""" + H.esc(H.meta.get("aws_cost_short", "see report")) + """</b></li></ul></div></div>""")
 
     rows = [["E1", "Correct under contention? Best retry policy?", "local"],
@@ -82,42 +82,41 @@ def slides_body(n, H) -> str:
             ["E4", "Scaling 1 / 2 / 4 shards", "AWS"],
             ["E5", "Coordinator crash mid-2PC", "local + AWS"]]
     s.append("<h2>Experiments</h2>" + H.table(["#", "Question", "Where"], rows) +
-             f"""<p class="small">3 repetitions × 60 s per configuration (10 s warm-up), all reported. Server-side Prometheus metrics; an independent checker after every run: <b>{n['clean_runs']}/{n['total_runs']} runs clean</b>.</p>""")
+             f"""<p class="small">3 × 60 s runs per configuration, server-side metrics, checker after every run: <b>{n['clean_runs']}/{n['total_runs']} runs clean</b>.</p>""")
 
     if m1:
         u500, none, nob, jit = (m1.get(k, {}) for k in ("hot-u500", "retry-none", "retry-nobackoff", "retry-jitter"))
-        s.append(f"""<h2>E1: contention and retries</h2><img class="chart wide" src="../experiments/figures/e1_contention.png"><div><div class="box concl"><b>0 violations</b> in {sum(1 for r in n['r1'] if r['violations'] == 0)}/{len(n['r1'])} runs, up to {f(u500.get('throughput_rps'))} req/s on one hot region. Retrying with a later slot: <b>{f(none.get('reserved_rps'), 1)} → {f(jit.get('reserved_rps'), 1)}</b> reserved/s. Backoff vs immediate retry: no measurable difference ({f(nob.get('reserved_rps'), 1)} vs {f(jit.get('reserved_rps'), 1)}/s), because the conflicts are taken cells, not held locks.</div></div>""")
+        s.append(f"""<h2>E1: contention and retries</h2><img class="chart wide" src="../experiments/figures/e1_contention.png"><div><div class="box concl"><b>0 violations</b> in {sum(1 for r in n['r1'] if r['violations'] == 0)}/{len(n['r1'])} runs, up to {f(u500.get('throughput_rps'))} req/s on one hot region. Retrying with a later slot: <b>{f(none.get('reserved_rps'), 1)} → {f(jit.get('reserved_rps'), 1)}</b> reserved/s. Backoff made no difference: conflicts are taken cells, not held locks.</div></div>""")
 
     if m2:
         c0, c50 = m2.get("cross-0", {}), m2.get("cross-50", {})
         s.append(f"""<h2>E2: what 2PC costs</h2><img class="chart wide" src="../experiments/figures/e2_2pc_cost.png"><div><div class="box concl">At 50% cross-shard, cross-shard requests have a median of <b>{f(c50.get('cross_p50_ms'))} ms</b> against <b>{f(c50.get('single_p50_ms'))} ms</b> single-shard (<b>{f((c50.get('cross_p50_ms') or 0) / (c50.get('single_p50_ms') or 1), 1)}×</b>).</div>
-          <p class="small">Goodput {f(c0.get('reserved_rps'))} → {f(c50.get('reserved_rps'))} reserved/s at the same 200 req/s offered: long cross-shard paths collide more, and one collision aborts the whole 2PC attempt.</p></div>""")
+          <p class="small">Goodput {f(c0.get('reserved_rps'))} → {f(c50.get('reserved_rps'))} reserved/s at the same load: one collision aborts the whole 2PC attempt.</p></div>""")
     if m3:
         sc, nb = m3.get("scattered", {}), m3.get("neighbor", {})
         s.append(f"""<h2>E3: placement matters</h2><img class="chart wide" src="../experiments/figures/e3_placement.png"><div><div class="box concl">Neighbor placement cut the share of requests needing 2PC from <b>{f(sc.get('cross_share_pct'), 1)}%</b> to <b>{f(nb.get('cross_share_pct'), 1)}%</b>, and p50 from {f(sc.get('all_p50_ms'))} to {f(nb.get('all_p50_ms'))} ms.</div></div>""")
     if m4:
         a, c = m4.get("s1-c1", {}), m4.get("s4-c2", {})
-        s.append(f"""<h2>E4: scaling with shards</h2><img class="chart wide" src="../experiments/figures/e4_scaling.png"><div><div class="box concl">1 shard + 1 coordinator answered <b>{f(a.get('throughput_rps'))}</b> req/s; 4 shards + 2 coordinators answered <b>{f(c.get('throughput_rps'))}</b> req/s at 600 req/s offered. Median latency {f(a.get('all_p50_ms'))} → {f(c.get('all_p50_ms'))} ms.</div></div>""")
+        s.append(f"""<h2>E4: scaling with shards</h2><img class="chart wide" src="../experiments/figures/e4_scaling.png"><div><div class="box concl">1 shard: <b>{f(a.get('throughput_rps'))}</b> req/s; 4 shards: <b>{f(c.get('throughput_rps'))}</b> req/s. Median latency {f(a.get('all_p50_ms'))} → {f(c.get('all_p50_ms'))} ms.</div></div>""")
 
     pr, de = e5l.get("prepare", []), e5l.get("decision", [])
     aws5 = m5.get("aws-stop-coordinator", {}) if m5 else {}
     s.append(f"""<h2>E5: coordinator crash mid-2PC</h2><div class="cols3"><div><img class="chart" src="../experiments/figures/e5_recovery.png"></div>
-      <div><ul class="small"><li>Crash after PREPARE: recovery <b>rolled back</b> all in-doubt transactions in {f(H.mean([r['time_to_resolve_ms'] / 1000 for r in pr]), 1)} s on average</li>
-      <li>Crash after the decision: recovery <b>committed</b> them in {f(H.mean([r['time_to_resolve_ms'] / 1000 for r in de]), 1)} s</li>
+      <div><ul class="small"><li>Crash after PREPARE: <b>rolled back</b> in {f(H.mean([r['time_to_resolve_ms'] / 1000 for r in pr]), 1)} s on average</li>
+      <li>Crash after decision: <b>committed</b> in {f(H.mean([r['time_to_resolve_ms'] / 1000 for r in de]), 1)} s</li>
       <li>Checker clean in {sum(1 for r in pr + de if r.get('checker_ok'))}/{len(pr + de)} local runs</li>
-      <li>AWS, one of 2 coordinators stopped: <b>0 failed requests</b>, full strength again in {f(aws5.get('inj_seconds_to_full_strength'))} s; checker clean in {sum(1 for r in n['r5'] if r['checker_ok'] and r['violations'] == 0)}/{len(n['r5'])} runs</li></ul>
-      <div class="box">Blocking is the price of 2PC: locks stay held for ~threshold + one scan.</div></div></div>""")
+      <li>AWS coordinator stop: <b>0 failed requests</b>, recovered in {f(aws5.get('inj_seconds_to_full_strength'))} s; clean {sum(1 for r in n['r5'] if r['checker_ok'] and r['violations'] == 0)}/{len(n['r5'])} runs</li></ul>
+      <div class="box">2PC blocks for ~threshold + one scan.</div></div></div>""")
 
     s.append("""<h2>Lessons, trade-offs and future work</h2><div class="cols"><div><ul>
-      <li><b>Placement beats tuning:</b> fewer cross-shard paths is the cheapest 2PC</li>
-      <li><b>2PC blocks:</b> a dead coordinator holds locks until recovery acts (~6-7 s)</li>
-      <li><b>Retries help, backoff did not:</b> hot-spot conflicts are taken cells, not held locks</li>
-      <li><b>Measure server-side;</b> always destroy (trap + leftover check)</li></ul></div>
+      <li><b>Placement beats tuning:</b> the cheapest 2PC is none</li>
+      <li><b>2PC blocks</b> ~6-7 s after a coordinator crash</li>
+      <li><b>Retries help, backoff did not</b></li>
+      <li><b>Measure server-side;</b> always destroy</li></ul></div>
       <div><p><b>Future work</b></p><ul class="small">
-      <li>Load generator inside the VPC; longer runs; diagnose the 4 s p99 tail in E4</li>
-      <li>Online region migration (routing table already has a <i>migrating</i> state)</li>
-      <li>Replicated decision log (metadata DB is a single point of failure)</li>
-      <li>Persistent storage for Postgres tasks; 8+ shards</li></ul></div></div>""")
+      <li>Load generator in the VPC; diagnose E4's p99 tail</li>
+      <li>Online region migration</li>
+      <li>Replicated decision log (metadata DB is a SPOF)</li></ul></div></div>""")
 
     total = len(s)
     return "".join(_slide(b, i + 1, total) for i, b in enumerate(s))

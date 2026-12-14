@@ -33,9 +33,9 @@ img.chart.wide { width: 100%; max-height: 4.2in; object-fit: contain; display: b
       <p class="muted small">github.com/nikhilsk98/SkyGrid</p></div><div class="foot">SkyGrid · 1/12</div></section><section class="slide"><h2>The problem</h2><div class="cols"><div><ul>
       <li>Drones reserve every <b>(cell, time slot)</b> on their path before flying</li>
       <li>100 × 100 grid, 1-second slots, 20 logical regions</li>
-      <li><b>Safety:</b> no two drones ever hold the same cell at the same time, even when coordinators crash</li>
+      <li><b>Safety:</b> no two drones hold the same cell at the same time, even across crashes</li>
       <li>Paths cross regions, and regions live on different shards</li></ul></div>
-      <div><div class="box">Why it is interesting: a crisp, checkable invariant, natural hot spots, and partitioned data that forces <b>distributed transactions</b>.</div></div></div><div class="foot">SkyGrid · 2/12</div></section><section class="slide"><h2>Architecture</h2>
+      <div><div class="box">Checkable invariant + hot spots + partitioned data = <b>distributed transactions</b>.</div></div></div><div class="foot">SkyGrid · 2/12</div></section><section class="slide"><h2>Architecture</h2>
 <svg viewBox="0 0 1100 400" width="100%"><g font-size="19">
   <defs><marker id="b" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#374151"/></marker></defs>
   <rect x="10" y="160" width="150" height="70" rx="8" fill="#f3f4f6" stroke="#6b7280"/><text x="85" y="192" text-anchor="middle">Locust</text><text x="85" y="214" text-anchor="middle" font-size="15">(laptop)</text>
@@ -52,7 +52,7 @@ img.chart.wide { width: 100%; max-height: 4.2in; object-fit: contain; display: b
     <line x1="160" y1="195" x2="220" y2="195"/><line x1="330" y1="185" x2="390" y2="135"/><line x1="330" y1="205" x2="390" y2="260"/>
     <line x1="580" y1="130" x2="680" y2="130"/><line x1="580" y1="260" x2="680" y2="200"/><line x1="580" y1="140" x2="900" y2="170"/></g>
 </g></svg>
-      <p class="small muted">20 regions → N shards through a versioned routing table (scattered or neighbor placement). Coordinators are stateless; Postgres enforces the unique (cell, slot) key on each shard.</p><div class="foot">SkyGrid · 3/12</div></section><section class="slide"><h2>Reservation protocol: 2PC + decision log + recovery race</h2>
+      <p class="small muted">20 regions → N shards via a versioned routing table. Stateless coordinators; Postgres enforces the unique (cell, slot) key.</p><div class="foot">SkyGrid · 3/12</div></section><section class="slide"><h2>Reservation protocol: 2PC + decision log + recovery race</h2>
 <svg viewBox="0 0 1100 430" width="100%">
   <defs><marker id="a" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#374151"/></marker></defs>
   <g font-size="19">
@@ -71,26 +71,25 @@ img.chart.wide { width: 100%; max-height: 4.2in; object-fit: contain; display: b
     <line x1="875" y1="340" x2="890" y2="300" stroke="#9ca3af" stroke-width="2" marker-end="url(#a)"/>
   </g>
 </svg>
-      <p class="small">One shard: local transaction. Several shards: PREPARE everywhere, then the decision insert is the commit point. Presumed abort: no decision means ABORT. Recovery and coordinator race on the same primary key, and the loser follows the stored decision.</p><div class="foot">SkyGrid · 4/12</div></section><section class="slide"><h2>AWS deployment (lab account, cost-aware)</h2><div class="cols"><div><ul>
+      <p class="small">Presumed abort: no decision means ABORT. Recovery and coordinator race on one primary key; the loser follows the winner.</p><div class="foot">SkyGrid · 4/12</div></section><section class="slide"><h2>AWS deployment (lab account, cost-aware)</h2><div class="cols"><div><ul>
       <li>ECS Fargate, <b>ARM64</b>, us-east-1</li>
       <li>Postgres 16 as Fargate tasks: metadata + 4 shards (0.5 vCPU / 1 GB)</li>
       <li>Coordinators behind an ALB; recovery + ops services</li>
-      <li>No NAT, RDS or service discovery (denied in the lab): DB IPs passed in by a two-stage deploy</li></ul></div>
+      <li>No NAT, RDS or service discovery (lab limits)</li></ul></div>
       <div><ul><li>Prometheus + Grafana on the laptop scrape the tasks</li>
-      <li>Every session: <code>deploy.sh</code> → experiments → <code>destroy.sh</code> + leftover check, under a <code>trap</code></li>
-      <li>Estimated spend: <b>≈ $0.41 for ~88 min of AWS</b></li></ul></div></div><div class="foot">SkyGrid · 5/12</div></section><section class="slide"><h2>Experiments</h2><table><tr><th class="">#</th><th class="">Question</th><th class="">Where</th></tr><tr><td class="">E1</td><td class="">Correct under contention? Best retry policy?</td><td class="">local</td></tr><tr><td class="">E2</td><td class="">Cost of 2PC vs cross-shard share</td><td class="">AWS</td></tr><tr><td class="">E3</td><td class="">Placement: scattered vs neighbor</td><td class="">AWS</td></tr><tr><td class="">E4</td><td class="">Scaling 1 / 2 / 4 shards</td><td class="">AWS</td></tr><tr><td class="">E5</td><td class="">Coordinator crash mid-2PC</td><td class="">local + AWS</td></tr></table><p class="small">3 repetitions × 60 s per configuration (10 s warm-up), all reported. Server-side Prometheus metrics; an independent checker after every run: <b>54/54 runs clean</b>.</p><div class="foot">SkyGrid · 6/12</div></section><section class="slide"><h2>E1: contention and retries</h2><img class="chart wide" src="../experiments/figures/e1_contention.png"><div><div class="box concl"><b>0 violations</b> in 18/18 runs, up to 682 req/s on one hot region. Retrying with a later slot: <b>45.8 → 70.4</b> reserved/s. Backoff vs immediate retry: no measurable difference (69.4 vs 70.4/s), because the conflicts are taken cells, not held locks.</div></div><div class="foot">SkyGrid · 7/12</div></section><section class="slide"><h2>E2: what 2PC costs</h2><img class="chart wide" src="../experiments/figures/e2_2pc_cost.png"><div><div class="box concl">At 50% cross-shard, cross-shard requests have a median of <b>242 ms</b> against <b>61 ms</b> single-shard (<b>3.9×</b>).</div>
-          <p class="small">Goodput 138 → 84 reserved/s at the same 200 req/s offered: long cross-shard paths collide more, and one collision aborts the whole 2PC attempt.</p></div><div class="foot">SkyGrid · 8/12</div></section><section class="slide"><h2>E3: placement matters</h2><img class="chart wide" src="../experiments/figures/e3_placement.png"><div><div class="box concl">Neighbor placement cut the share of requests needing 2PC from <b>25.1%</b> to <b>19.6%</b>, and p50 from 90 to 86 ms.</div></div><div class="foot">SkyGrid · 9/12</div></section><section class="slide"><h2>E4: scaling with shards</h2><img class="chart wide" src="../experiments/figures/e4_scaling.png"><div><div class="box concl">1 shard + 1 coordinator answered <b>190</b> req/s; 4 shards + 2 coordinators answered <b>422</b> req/s at 600 req/s offered. Median latency 1,831 → 105 ms.</div></div><div class="foot">SkyGrid · 10/12</div></section><section class="slide"><h2>E5: coordinator crash mid-2PC</h2><div class="cols3"><div><img class="chart" src="../experiments/figures/e5_recovery.png"></div>
-      <div><ul class="small"><li>Crash after PREPARE: recovery <b>rolled back</b> all in-doubt transactions in 7.0 s on average</li>
-      <li>Crash after the decision: recovery <b>committed</b> them in 6.1 s</li>
+      <li><code>deploy.sh</code> → experiments → <code>destroy.sh</code> under a <code>trap</code></li>
+      <li>Estimated spend: <b>≈ $0.41 for ~88 min of AWS</b></li></ul></div></div><div class="foot">SkyGrid · 5/12</div></section><section class="slide"><h2>Experiments</h2><table><tr><th class="">#</th><th class="">Question</th><th class="">Where</th></tr><tr><td class="">E1</td><td class="">Correct under contention? Best retry policy?</td><td class="">local</td></tr><tr><td class="">E2</td><td class="">Cost of 2PC vs cross-shard share</td><td class="">AWS</td></tr><tr><td class="">E3</td><td class="">Placement: scattered vs neighbor</td><td class="">AWS</td></tr><tr><td class="">E4</td><td class="">Scaling 1 / 2 / 4 shards</td><td class="">AWS</td></tr><tr><td class="">E5</td><td class="">Coordinator crash mid-2PC</td><td class="">local + AWS</td></tr></table><p class="small">3 × 60 s runs per configuration, server-side metrics, checker after every run: <b>54/54 runs clean</b>.</p><div class="foot">SkyGrid · 6/12</div></section><section class="slide"><h2>E1: contention and retries</h2><img class="chart wide" src="../experiments/figures/e1_contention.png"><div><div class="box concl"><b>0 violations</b> in 18/18 runs, up to 682 req/s on one hot region. Retrying with a later slot: <b>45.8 → 70.4</b> reserved/s. Backoff made no difference: conflicts are taken cells, not held locks.</div></div><div class="foot">SkyGrid · 7/12</div></section><section class="slide"><h2>E2: what 2PC costs</h2><img class="chart wide" src="../experiments/figures/e2_2pc_cost.png"><div><div class="box concl">At 50% cross-shard, cross-shard requests have a median of <b>242 ms</b> against <b>61 ms</b> single-shard (<b>3.9×</b>).</div>
+          <p class="small">Goodput 138 → 84 reserved/s at the same load: one collision aborts the whole 2PC attempt.</p></div><div class="foot">SkyGrid · 8/12</div></section><section class="slide"><h2>E3: placement matters</h2><img class="chart wide" src="../experiments/figures/e3_placement.png"><div><div class="box concl">Neighbor placement cut the share of requests needing 2PC from <b>25.1%</b> to <b>19.6%</b>, and p50 from 90 to 86 ms.</div></div><div class="foot">SkyGrid · 9/12</div></section><section class="slide"><h2>E4: scaling with shards</h2><img class="chart wide" src="../experiments/figures/e4_scaling.png"><div><div class="box concl">1 shard: <b>190</b> req/s; 4 shards: <b>422</b> req/s. Median latency 1,831 → 105 ms.</div></div><div class="foot">SkyGrid · 10/12</div></section><section class="slide"><h2>E5: coordinator crash mid-2PC</h2><div class="cols3"><div><img class="chart" src="../experiments/figures/e5_recovery.png"></div>
+      <div><ul class="small"><li>Crash after PREPARE: <b>rolled back</b> in 7.0 s on average</li>
+      <li>Crash after decision: <b>committed</b> in 6.1 s</li>
       <li>Checker clean in 6/6 local runs</li>
-      <li>AWS, one of 2 coordinators stopped: <b>0 failed requests</b>, full strength again in 36 s; checker clean in 3/3 runs</li></ul>
-      <div class="box">Blocking is the price of 2PC: locks stay held for ~threshold + one scan.</div></div></div><div class="foot">SkyGrid · 11/12</div></section><section class="slide"><h2>Lessons, trade-offs and future work</h2><div class="cols"><div><ul>
-      <li><b>Placement beats tuning:</b> fewer cross-shard paths is the cheapest 2PC</li>
-      <li><b>2PC blocks:</b> a dead coordinator holds locks until recovery acts (~6-7 s)</li>
-      <li><b>Retries help, backoff did not:</b> hot-spot conflicts are taken cells, not held locks</li>
-      <li><b>Measure server-side;</b> always destroy (trap + leftover check)</li></ul></div>
+      <li>AWS coordinator stop: <b>0 failed requests</b>, recovered in 36 s; clean 3/3 runs</li></ul>
+      <div class="box">2PC blocks for ~threshold + one scan.</div></div></div><div class="foot">SkyGrid · 11/12</div></section><section class="slide"><h2>Lessons, trade-offs and future work</h2><div class="cols"><div><ul>
+      <li><b>Placement beats tuning:</b> the cheapest 2PC is none</li>
+      <li><b>2PC blocks</b> ~6-7 s after a coordinator crash</li>
+      <li><b>Retries help, backoff did not</b></li>
+      <li><b>Measure server-side;</b> always destroy</li></ul></div>
       <div><p><b>Future work</b></p><ul class="small">
-      <li>Load generator inside the VPC; longer runs; diagnose the 4 s p99 tail in E4</li>
-      <li>Online region migration (routing table already has a <i>migrating</i> state)</li>
-      <li>Replicated decision log (metadata DB is a single point of failure)</li>
-      <li>Persistent storage for Postgres tasks; 8+ shards</li></ul></div></div><div class="foot">SkyGrid · 12/12</div></section></body></html>
+      <li>Load generator in the VPC; diagnose E4's p99 tail</li>
+      <li>Online region migration</li>
+      <li>Replicated decision log (metadata DB is a SPOF)</li></ul></div></div><div class="foot">SkyGrid · 12/12</div></section></body></html>

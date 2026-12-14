@@ -24,22 +24,14 @@ def report_body(n, H) -> str:
 
     out.append(f"""<h1>SkyGrid: experiments report</h1>
 <div class="sub">Nikhil Shivakumar · Anuj Chobe · Aqeel Zaman · github.com/nikhilsk98/SkyGrid (tag <code>final-submission</code>)</div>
-<p><b>Evaluation question.</b> SkyGrid reserves every (cell, time slot) on a drone's path across Postgres shards, using
-two-phase commit (2PC) with a decision log for cross-shard paths and a recovery service for in-doubt transactions.
-We ask: does it stay correct under contention and crashes, and what do sharding and 2PC cost in latency,
-goodput and availability?</p>
-<p><b>Method.</b>
-<ul>
-<li>Each configuration was run <b>three times</b> for 60 s after a 10 s warm-up. All repetitions are reported, with no best-run selection.</li>
-<li>Every repetition starts from empty databases: reset → routing seed → Locust → drain → checker.</li>
-<li>Evidence sources: (1) server-side Prometheus metrics from the coordinators and recovery service, which are primary; (2) Locust client stats (CSV/HTML), which are secondary and on AWS include the laptop-to-ALB round trip; (3) an independent <b>checker</b> that scans every shard and the decision log after each run; (4) ECS service and ALB target-health state for E5.</li>
-</ul></p>
-<p><b>Environment.</b>
-<ul>
-<li><i>AWS</i> (E2-E5), us-east-1, ECS Fargate ARM64: 5 Postgres 16 tasks (metadata + 4 shards, 0.5 vCPU/1 GB each, ephemeral disk), 1-2 coordinators (0.5 vCPU/1 GB) behind an ALB, recovery (0.25 vCPU), ops service. Load came from Locust on a laptop (11 processes).</li>
-<li><i>Local</i> (E1, E5 crash points): docker compose on one laptop (10 cores), 1 coordinator and recovery as processes.</li>
-<li>Varied: cross-shard share, placement, shards in use, coordinator count, retry policy, failure injection.</li>
-</ul></p>""")
+<p><b>Question.</b> SkyGrid reserves (cell, time slot) paths across Postgres shards, with 2PC and a decision log
+for cross-shard paths and a recovery service for in-doubt transactions. Does it stay correct under contention and crashes,
+and what do sharding and 2PC cost?</p>
+<p><b>Method.</b> Each configuration: 3 runs × 60 s after a 10 s warm-up, all reported, each from empty databases
+(reset → seed → Locust → drain → checker). Primary evidence is server-side Prometheus metrics; an independent checker scans
+every shard and the decision log after each run.
+<b>AWS</b> (E2-E5): ECS Fargate ARM64, 5 Postgres 16 tasks (0.5 vCPU/1 GB), 1-2 coordinators behind an ALB, recovery, Locust on a laptop.
+<b>Local</b> (E1, E5 crash points): docker compose on a 10-core laptop.</p>""")
 
     rows = [
         ["E1 contention, retries", "Does a hot spot ever double-book? Which retry policy is best?",
@@ -54,20 +46,15 @@ goodput and availability?</p>
          f"{len(pr) + len(de)}/{len(pr) + len(de)} local crashes resolved in {f(min([r['time_to_resolve_ms'] for r in pr + de]) / 1000, 1)}-{f(max([r['time_to_resolve_ms'] for r in pr + de]) / 1000, 1)} s; AWS task stop: full strength again in {f(aws5.get('inj_seconds_to_full_strength'))} s, checker clean {sum(1 for r in r5 if r['checker_ok'] and r['violations'] == 0)}/{len(r5)}"],
     ]
     out.append(table(["Experiment", "Technical question", "Primary evidence (mean of 3 runs)"], rows))
-    out.append(box("SCOPE", f"""One AWS region and one availability zone for the tasks. The load generator is a laptop on the public internet:
-client latency includes that path, so we quote server-side numbers. Short trials (60 s), three repetitions each.
-Small task sizes (0.5 vCPU per database) and ephemeral storage. Local runs share one machine's CPU.
+    out.append(box("SCOPE", f"""One region and AZ; laptop load generator (we quote server-side latency); short trials; small tasks with ephemeral storage.
 Estimated AWS spend: {H.esc(meta.get('aws_cost', 'n/a'))}.
 Checker: <b>{n['clean_runs']}/{n['total_runs']} runs passed with zero violations</b>
 ({f(n['checked_flights'])} reserved flights reconciled across shards and the decision log in the load-test runs)."""))
 
     # ---------------------------------------------------------------- E1
     out.append('<h2>E1: correctness under contention, and the retry policy (local)</h2>')
-    out.append(f"""<p><b>Purpose & trade-off.</b> A hot spot (80% of destinations in region 12) concentrates writes on a few cells.
-Retrying raises the chance a drone gets a slot but costs latency and load. Retrying <i>immediately</i> re-collides with
-transactions that still hold locks. Correctness must hold regardless.</p>
-<p><b>Method.</b> 4 shards (scattered), 1 coordinator, recovery on. Locust at 50/200/500 users × 2 req/s with hot spot.
-At 200 users we compared <code>max_attempts=1</code>, <code>backoff_base_ms=0</code> (no backoff) and full jitter (5 attempts, 10-200 ms).</p>""")
+    out.append(f"""<p><b>Setup.</b> Hot spot: 80% of destinations in region 12. 4 shards, 1 coordinator. Locust at 50/200/500 users × 2 req/s;
+at 200 users, <code>max_attempts=1</code> vs no backoff vs full jitter (5 attempts, 10-200 ms).</p>""")
     out.append(fig("e1_contention", "Left: reserved/s and conflict share vs. load. Middle and right: reserved/s and p99 by retry policy at 200 users. Bars = mean of 3 runs, dots = runs."))
     rows = []
     for cfg, label in (("hot-u50", "50 users"), ("hot-u200", "200 users"), ("hot-u500", "500 users"),
@@ -78,30 +65,20 @@ At 200 users we compared <code>max_attempts=1</code>, <code>backoff_base_ms=0</c
     out.append(table(["Config", "answered/s (runs)", "reserved/s (runs)", "conflict % (runs)", "retries/req", "p50 ms", "p99 ms", "violations"], rows, num_cols=(4, 5, 6, 7)))
     lt = [m1.get(k, {}).get("retries_lock_timeout") for k in ("retry-nobackoff", "retry-jitter")]
     uq = [m1.get(k, {}).get("retries_unique") for k in ("retry-nobackoff", "retry-jitter")]
-    out.append(f"""<p><b>Analysis.</b> <b>Correctness held</b>: the checker found 0 violations in {sum(1 for r in r1 if r['violations'] == 0)}/{len(r1)} runs, about {f(mean([r.get('cross_share_pct') for r in r1]))}% of them
-cross-shard (hot-spot paths into region 12 cross shards under scattered placement). Contention shows up as 409s, never as double booking: the conflict share rose from
-{f(u50.get('conflict_pct'), 1)}% (50 users) to {f(u500.get('conflict_pct'), 1)}% (500 users), while reserved/s grew only from {f(u50.get('reserved_rps'))} to {f(u500.get('reserved_rps'))}, because the hot region's
-(cell, slot) pairs simply run out. At 500 users the laptop saturated: {f(u500.get('throughput_rps'))} of 1,000 req/s offered were answered, at p50 {f(u500.get('all_p50_ms'))} ms.
-<b>Retries pay off</b>: compared with a single attempt, full jitter reserved {f(_ratio(rj.get('reserved_rps'), rn.get('reserved_rps')), 2)}× as much ({f(rn.get('reserved_rps'), 1)} → {f(rj.get('reserved_rps'), 1)}/s),
-at {f(_ratio(rj.get('all_p50_ms'), rn.get('all_p50_ms')), 1)}× the median latency ({f(rn.get('all_p50_ms'))} → {f(rj.get('all_p50_ms'))} ms).
-<b>The backoff policy did not matter here</b>, contrary to our hypothesis. No-backoff and full jitter reserved {f(rb.get('reserved_rps'), 1)} vs {f(rj.get('reserved_rps'), 1)}/s with the same median.
-Nearly all retries were "cell already taken" ({f(uq[0])} / {f(uq[1])} per run) rather than lock timeouts ({f(lt[0], 1)} / {f(lt[1], 1)}). Waiting does not help a taken cell, so jitter only added delay:
-p99 {f(rb.get('all_p99_ms'))} ms without backoff vs {f(rj.get('all_p99_ms'))} ms with it.</p>""")
+    out.append(f"""<p><b>Analysis.</b> Contention shows up as 409s, never double booking: conflicts rose from {f(u50.get('conflict_pct'), 1)}% to {f(u500.get('conflict_pct'), 1)}%
+while reserved/s grew only {f(u50.get('reserved_rps'))} → {f(u500.get('reserved_rps'))}, as the hot region's slots run out. At 500 users the laptop saturated
+({f(u500.get('throughput_rps'))} of 1,000 req/s answered). Retries cost {f(_ratio(rj.get('all_p50_ms'), rn.get('all_p50_ms')), 1)}× median latency. Backoff did not help:
+nearly all retries were "cell taken" ({f(uq[0])} / {f(uq[1])} per run), not lock timeouts ({f(lt[0], 1)} / {f(lt[1], 1)}), and waiting does not free a taken cell
+(p99 {f(rb.get('all_p99_ms'))} ms without backoff vs {f(rj.get('all_p99_ms'))} ms with).</p>""")
     out.append(box("EVIDENCE-BASED CONCLUSION", f"""<b>0 violations in {sum(1 for r in r1 if r['violations'] == 0)}/{len(r1)} runs</b>, up to {f(u500.get('throughput_rps'))} req/s with {f(u500.get('conflict_pct'), 1)}% of requests in conflict.
-Retrying with a later start slot raised goodput <b>{f(100 * ((rj.get('reserved_rps') or 0) / (rn.get('reserved_rps') or 1) - 1))}%</b> over no retries. Full-jitter backoff brought no measurable gain over immediate retries,
-because under a hot spot the conflicts are committed cells, not in-flight locks.""", concl=True))
-    out.append(f"""<p><b>Limitations.</b> Single laptop: Locust, the coordinator and five Postgres containers share 10 cores, so
-absolute latencies are inflated and saturation comes from the machine, not the design. One hot region only.</p>
-<p class="code"><b>Code and evidence:</b> <code>experiments/e1/</code> (config.yaml, run.sh, analyze.py, results.csv) ·
-<code>loadtest/locustfile.py</code> · raw: <code>experiments/raw/e1/&lt;config&gt;/run&lt;k&gt;/</code></p>""")
+Retrying raised goodput <b>{f(100 * ((rj.get('reserved_rps') or 0) / (rn.get('reserved_rps') or 1) - 1))}%</b>; backoff gave no measurable gain.""", concl=True))
+    out.append(f"""<p><b>Limitations.</b> One laptop runs everything, so latencies are inflated; one hot region only.
+<span class="code">Code: <code>experiments/e1/</code>, <code>loadtest/locustfile.py</code>; raw: <code>experiments/raw/e1/</code></span></p>""")
 
     # ---------------------------------------------------------------- E2
     out.append('<h2>E2: the cost of two-phase commit (AWS)</h2>')
-    out.append(f"""<p><b>Purpose & trade-off.</b> Sharding spreads load, but a path that spans shards needs PREPARE on every participant,
-a decision insert on the metadata DB and COMMIT PREPARED. Locks are held across those round trips.
-How much latency and goodput does that cost as the cross-shard share grows?</p>
-<p><b>Method.</b> 4 shards (scattered), 2 coordinators behind the ALB, 100 users × 2 req/s = 200 req/s offered,
-uniform origins. With probability <i>p</i> ∈ {{0, 0.25, 0.5, 0.75}} the destination is drawn so that the path crosses shards; otherwise it stays in the origin region.</p>""")
+    out.append(f"""<p><b>Setup.</b> 4 shards (scattered), 2 coordinators, 200 req/s offered. With probability <i>p</i> ∈ {{0, 0.25, 0.5, 0.75}}
+the path crosses shards (PREPARE on each participant + decision insert + COMMIT PREPARED).</p>""")
     out.append(fig("e2_2pc_cost", "Left: server-side median latency of single-shard vs cross-shard requests. Right: overall p99 and reserved/s. Mean of 3 runs, dots = runs."))
     rows = []
     for cfg, label in (("cross-0", "0%"), ("cross-25", "25%"), ("cross-50", "50%"), ("cross-75", "75%")):
@@ -113,26 +90,20 @@ uniform origins. With probability <i>p</i> ∈ {{0, 0.25, 0.5, 0.75}} the destin
     ab = [_ratio(m.get("twopc_abort"), m.get("twopc_commit")) for m in (c25, c50, c75)]
     xr = [_ratio(m.get("cross_p50_ms"), m.get("single_p50_ms")) for m in (c25, c50, c75)]
     drop = 100 * (1 - (c75.get("reserved_rps") or 0) / (c0.get("reserved_rps") or 1))
-    out.append(f"""<p><b>Analysis.</b> Cross-shard requests had a median of {f(c25.get('cross_p50_ms'))} / {f(c50.get('cross_p50_ms'))} / {f(c75.get('cross_p50_ms'))} ms
-at 25 / 50 / 75%, against {f(c25.get('single_p50_ms'))} / {f(c50.get('single_p50_ms'))} / {f(c75.get('single_p50_ms'))} ms for single-shard requests in the same runs
-({f(min(xr), 1)}-{f(max(xr), 1)}×). Every attempt pays PREPARE on each participant plus the decision insert, and a failed attempt rolls back on every participant before retrying.
-The larger cost is <i>goodput</i>. At a constant 200 req/s, reserved/s fell from {f(c0.get('reserved_rps'))} to {f(c75.get('reserved_rps'))} ({f(drop)}% less), and the
-conflict share rose from {f(c0.get('conflict_pct'), 1)}% to {f(c75.get('conflict_pct'), 1)}%. 2PC attempts aborted {f(ab[0])}-{f(ab[2])}× as often as they committed.
-Cross-shard paths span the grid and hold far more (cell, slot) rows than single-region paths, so they meet taken cells more often, and one taken cell aborts the
-whole multi-shard attempt. Single-shard latency also rose (p50 {f(c0.get('single_p50_ms'))} → {f(c50.get('single_p50_ms'))} ms at 50%), because prepared transactions hold
-locks on the same shards for longer. The checker found 0 violations and 0 partial commits in all {len(r2)} runs.</p>""")
+    out.append(f"""<p><b>Analysis.</b> Cross-shard medians were {f(min(xr), 1)}-{f(max(xr), 1)}× single-shard. The larger cost is goodput: reserved/s fell
+{f(c0.get('reserved_rps'))} → {f(c75.get('reserved_rps'))} ({f(drop)}%) and 2PC attempts aborted {f(ab[0])}-{f(ab[2])}× as often as they committed, because long
+cross-shard paths meet more taken cells and one taken cell aborts the whole attempt. Single-shard p50 also rose ({f(c0.get('single_p50_ms'))} → {f(c50.get('single_p50_ms'))} ms)
+as prepared transactions hold locks longer. 0 violations and 0 partial commits in {len(r2)} runs.</p>""")
     out.append(box("EVIDENCE-BASED CONCLUSION", f"""At 50% cross-shard, a cross-shard reservation's median latency was <b>{f(xr[1], 1)}×</b> the single-shard median
-({f(c50.get('cross_p50_ms'))} vs {f(c50.get('single_p50_ms'))} ms). From 0 to 75% cross-shard, overall p99 rose from {f(c0.get('all_p99_ms'))} to {f(c75.get('all_p99_ms'))} ms and goodput fell
-<b>{f(drop)}%</b> at the same offered load. Atomicity held throughout. Keeping paths on one shard (E3) is worth more than making 2PC faster.""", concl=True))
-    out.append("""<p><b>Limitations.</b> Cross-shard paths are longer on average than single-region ones, so part of the gap is path length (more rows, more conflicts), not 2PC alone. One AZ; small database tasks.</p>
-<p class="code"><b>Code and evidence:</b> <code>experiments/e2/</code> · <code>internal/reserve/twophase.go</code> · raw: <code>experiments/raw/e2/</code></p>""")
+({f(c50.get('cross_p50_ms'))} vs {f(c50.get('single_p50_ms'))} ms). From 0 to 75%, p99 rose {f(c0.get('all_p99_ms'))} → {f(c75.get('all_p99_ms'))} ms and goodput fell
+<b>{f(drop)}%</b>. Keeping paths on one shard (E3) beats making 2PC faster.""", concl=True))
+    out.append("""<p><b>Limitations.</b> Cross-shard paths are longer, so part of the gap is path length, not 2PC alone.
+<span class="code">Code: <code>experiments/e2/</code>, <code>internal/reserve/twophase.go</code>; raw: <code>experiments/raw/e2/</code></span></p>""")
 
     # ---------------------------------------------------------------- E3
     out.append('<h2>E3: placement, scattered vs neighbor (AWS)</h2>')
-    out.append(f"""<p><b>Purpose & trade-off.</b> <code>scattered</code> (<i>region</i> mod 4) spreads adjacent regions across shards (31 cross-shard neighbor pairs).
-<code>neighbor</code> keeps blocks of adjacent regions together (15 pairs), but a hot block lands on one shard. Same workload:
-25% of destinations in another region.</p>
-<p><b>Method.</b> 4 shards, 2 coordinators, 200 req/s offered, 3 runs per placement. Only the routing table changes.</p>""")
+    out.append(f"""<p><b>Setup.</b> <code>scattered</code> (<i>region</i> mod 4, 31 cross-shard neighbor pairs) vs <code>neighbor</code> (blocks of adjacent regions, 15 pairs).
+4 shards, 2 coordinators, 200 req/s, 25% of destinations in another region. Only the routing table changes.</p>""")
     out.append(fig("e3_placement", "Share of requests that needed 2PC, and p50/p99 latency, per placement. Mean of 3 runs, dots = runs."))
     rows = []
     for cfg in ("scattered", "neighbor"):
@@ -141,24 +112,18 @@ locks on the same shards for longer. The checker found 0 violations and 0 partia
                      per_run(r3, cfg, "reserved_rps"), f(m.get("conflict_pct"), 1), str(m.get("violations_total", "n/a"))])
     out.append(table(["Placement", "2PC share % (runs)", "p50 ms (runs)", "p99 ms (runs)", "reserved/s (runs)", "conflict %", "viol."], rows, num_cols=(5, 6)))
     rel = 100 * (1 - (nb.get("cross_share_pct") or 0) / (sc.get("cross_share_pct") or 1))
-    out.append(f"""<p><b>Analysis.</b> With 4 shards, <code>neighbor</code> puts each row of five regions on one shard. The path's x-leg therefore never changes shard,
-and only destinations in another <i>row</i> need 2PC: 25% × 15/19 = 19.7% of requests expected, {f(nb.get('cross_share_pct'), 1)}% measured.
-Under <code>scattered</code>, consecutive regions and vertical neighbors are always on different shards, so practically every cross-region request needs 2PC:
-{f(sc.get('cross_share_pct'), 1)}% measured. Single-region requests (75%) never need 2PC under either map. Cross-shard p50 was {f(sc.get('cross_p50_ms'))} vs {f(nb.get('cross_p50_ms'))} ms.
-The overall median moved from {f(sc.get('all_p50_ms'))} to {f(nb.get('all_p50_ms'))} ms and p99 from {f(sc.get('all_p99_ms'))} to {f(nb.get('all_p99_ms'))} ms. These differences are similar
-to the run-to-run spread (see per-run values), because only {f((sc.get('cross_share_pct') or 0) - (nb.get('cross_share_pct') or 0), 1)}% of requests changed class. Reserved/s: {f(sc.get('reserved_rps'), 1)} vs {f(nb.get('reserved_rps'), 1)}.</p>""")
+    out.append(f"""<p><b>Analysis.</b> <code>neighbor</code> puts each row of five regions on one shard, so only destinations in another row need 2PC:
+25% × 15/19 = 19.7% expected, {f(nb.get('cross_share_pct'), 1)}% measured. Under <code>scattered</code> nearly every cross-region request needs 2PC ({f(sc.get('cross_share_pct'), 1)}%).
+Latency differences are within run-to-run spread, since only {f((sc.get('cross_share_pct') or 0) - (nb.get('cross_share_pct') or 0), 1)}% of requests changed class.</p>""")
     out.append(box("EVIDENCE-BASED CONCLUSION", f"""Neighbor placement removed <b>{f(rel)}%</b> of 2PC transactions ({f(sc.get('cross_share_pct'), 1)}% → {f(nb.get('cross_share_pct'), 1)}% of requests)
-with no code change, as the row geometry predicts (19.7%). At this workload (25% cross-region) the latency effect is small: p50 {f(sc.get('all_p50_ms'))} → {f(nb.get('all_p50_ms'))} ms.
-Placement pays off in proportion to how much cross-region traffic is local.""", concl=True))
-    out.append("""<p><b>Limitations.</b> Uniform origins: a skewed workload could overload the neighbor block that holds the hot regions; we did not test that combination.</p>
-<p class="code"><b>Code and evidence:</b> <code>experiments/e3/</code> · <code>internal/placement/</code> · raw: <code>experiments/raw/e3/</code></p>""")
+with no code change; at 25% cross-region the latency effect is small (p50 {f(sc.get('all_p50_ms'))} → {f(nb.get('all_p50_ms'))} ms).""", concl=True))
+    out.append("""<p><b>Limitations.</b> Uniform origins only; a hot block under <code>neighbor</code> was not tested.
+<span class="code">Code: <code>experiments/e3/</code>, <code>internal/placement/</code>; raw: <code>experiments/raw/e3/</code></span></p>""")
 
     # ---------------------------------------------------------------- E4
     out.append('<h2>E4: scaling with shards (AWS)</h2>')
-    out.append(f"""<p><b>Purpose & trade-off.</b> More shards spread row writes and lock contention, but with a fixed grid more paths cross shards.
-Does throughput grow, and what happens to latency?</p>
-<p><b>Method.</b> Neighbor placement, 25% cross-region destinations, 300 users × 2 req/s = 600 req/s offered.
-Shards in use 1 / 2 / 4 with 1 / 2 / 2 coordinators (all four shard tasks stay up; the routing table decides which are used).</p>""")
+    out.append(f"""<p><b>Setup.</b> Neighbor placement, 25% cross-region, 300 closed-loop users × 2 req/s (600 offered).
+1 / 2 / 4 shards in use with 1 / 2 / 2 coordinators.</p>""")
     out.append(fig("e4_scaling", "Server-side throughput (answered and reserved per second) and latency per setup. Mean of 3 runs, dots = runs."))
     rows = []
     for cfg, label in (("s1-c1", "1 shard, 1 coord"), ("s2-c2", "2 shards, 2 coords"), ("s4-c2", "4 shards, 2 coords")):
@@ -173,29 +138,21 @@ Shards in use 1 / 2 / 4 with 1 / 2 / 2 coordinators (all four shard tasks stay u
             if used and min(used) > 0:
                 vals.append(max(used) / min(used))
         return mean(vals)
-    out.append(f"""<p><b>Analysis.</b> The Locust users are closed-loop at 2 req/s each: a user whose request takes longer than 0.5 s sends less.
-"Answered/s" is therefore the throughput the setup sustained for 300 concurrent clients, not the offered 600 req/s. One shard with one coordinator
-saturated at {f(s1.get('throughput_rps'))} req/s with a median of {f(s1.get('all_p50_ms'))} ms. Two shards and two coordinators answered {f(s2.get('throughput_rps'))} req/s
-(p50 {f(s2.get('all_p50_ms'))} ms), and four shards {f(s4.get('throughput_rps'))} req/s (p50 {f(s4.get('all_p50_ms'))} ms): <b>{f(_ratio(s4.get('throughput_rps'), s1.get('throughput_rps')), 1)}×</b> the
-single-shard throughput. Reserved/s grew less ({f(s1.get('reserved_rps'))} → {f(s4.get('reserved_rps'))}, {f(_ratio(s4.get('reserved_rps'), s1.get('reserved_rps')), 1)}×) because the faster setups
-admit more concurrent requests into the same grid. The conflict share rose from {f(s1.get('conflict_pct'), 1)}% to {f(s4.get('conflict_pct'), 1)}%, and the share needing 2PC grew from 0 to
-{f(s4.get('cross_share_pct'), 1)}%. Commits were spread evenly over the shards in use (max/min per-shard commits {f(spread('s2-c2'), 2)} at 2 shards and {f(spread('s4-c2'), 2)} at 4).
-p99 stayed above 4 s in every setup, close to the 5 s request budget. We did not isolate the cause of this tail (candidates: waiting for one of the 20 pooled connections per shard, and retries on long paths).</p>""")
+    out.append(f"""<p><b>Analysis.</b> Users are closed-loop, so answered/s is what each setup sustained. Reserved/s grew less
+({f(_ratio(s4.get('reserved_rps'), s1.get('reserved_rps')), 1)}×) because faster setups admit more concurrent requests into the same grid: conflicts rose
+{f(s1.get('conflict_pct'), 1)}% → {f(s4.get('conflict_pct'), 1)}% and the 2PC share 0 → {f(s4.get('cross_share_pct'), 1)}%. Commits were even across shards
+(max/min {f(spread('s2-c2'), 2)} at 2 shards, {f(spread('s4-c2'), 2)} at 4). p99 stayed above 4 s, near the 5 s budget; we did not diagnose this tail.</p>""")
     out.append(box("EVIDENCE-BASED CONCLUSION", f"""Going from 1 to 4 shards (1 → 2 coordinators) raised sustained throughput <b>{f(_ratio(s4.get('throughput_rps'), s1.get('throughput_rps')), 1)}×</b>
 ({f(s1.get('throughput_rps'))} → {f(s4.get('throughput_rps'))} req/s) and cut median latency <b>{f(_ratio(s1.get('all_p50_ms'), s4.get('all_p50_ms')))}×</b> ({f(s1.get('all_p50_ms'))} → {f(s4.get('all_p50_ms'))} ms).
-Scaling is sublinear in goodput ({f(_ratio(s4.get('reserved_rps'), s1.get('reserved_rps')), 1)}×), because more shards bring more cross-shard paths and more contention on the same grid.""", concl=True))
-    out.append("""<p><b>Limitations.</b> Closed-loop clients from one laptop cap the offered load. The 1-shard setup also has one coordinator, so
-shard and coordinator effects are confounded between the first two setups. The p99 tail was not diagnosed.</p>
-<p class="code"><b>Code and evidence:</b> <code>experiments/e4/</code> · raw: <code>experiments/raw/e4/</code></p>""")
+Goodput scaled sublinearly ({f(_ratio(s4.get('reserved_rps'), s1.get('reserved_rps')), 1)}×).""", concl=True))
+    out.append("""<p><b>Limitations.</b> One laptop caps offered load; shard and coordinator count are confounded between the first two setups.
+<span class="code">Code: <code>experiments/e4/</code>; raw: <code>experiments/raw/e4/</code></span></p>""")
 
     # ---------------------------------------------------------------- E5
     out.append('<h2>E5: coordinator failure (local crash points + AWS task stop)</h2>')
-    out.append(f"""<p><b>Purpose & trade-off.</b> 2PC is blocking: if the coordinator dies after PREPARE, participants hold row locks until
-someone decides. Our recovery service resolves prepared transactions older than 5 s (presumed abort, or follow a logged
-decision). Waiting longer avoids racing live coordinators; waiting less shortens blocking.</p>
-<p><b>Method.</b> <i>Local</i>: <code>CRASH_AFTER=prepare|decision</code> makes the coordinator exit on its first cross-shard
-transaction under 50 req/s (50% cross-shard); 3 runs each. <i>AWS</i>: 2 coordinators, 200 req/s, 50% cross-shard;
-<code>aws ecs stop-task</code> on one coordinator 20 s into the window; 3 runs.</p>""")
+    out.append(f"""<p><b>Setup.</b> 2PC blocks: after a coordinator dies post-PREPARE, locks stay held until recovery resolves transactions older than 5 s.
+<i>Local</i>: <code>CRASH_AFTER=prepare|decision</code> kills the coordinator on its first cross-shard transaction (50 req/s, 50% cross-shard), 3 runs each.
+<i>AWS</i>: <code>aws ecs stop-task</code> on one of 2 coordinators at 200 req/s, 3 runs.</p>""")
     out.append('<div class="two"><div>' + fig("e5_recovery", "Time from crash until recovery resolved every in-doubt transaction (local). Dots = runs.") + "</div><div>")
     rows = []
     for point, rs in (("after PREPARE", pr), ("after decision", de)):
@@ -214,20 +171,14 @@ transaction under 50 req/s (50% cross-shard); 3 runs each. <i>AWS</i>: 2 coordin
     td = [r["time_to_resolve_ms"] / 1000 for r in de]
     aws_err = sum(r.get("client_other_errors") or 0 for r in r5)
     aws_503 = sum(r.get("unavailable") or 0 for r in r5)
-    out.append(f"""<p><b>Analysis.</b> <i>Crash after PREPARE</i>: the {', '.join(str(r.get('prepared_at_crash')) for r in pr)} in-doubt transactions had no decision,
-so recovery claimed ABORT and rolled them back {f(min(tp), 1)}-{f(max(tp), 1)} s after the crash. <i>Crash after the decision</i>: COMMIT was already logged, so recovery
-<b>committed</b> the prepared transactions instead, {f(min(td), 1)}-{f(max(td), 1)} s after the crash. Both are bounded by the 5 s age threshold plus one 2 s scan interval.
-Until then the prepared rows held their locks (upper bound {min(r.get('blocked_cell_slots_upper_bound') for r in pr + de)}-{max(r.get('blocked_cell_slots_upper_bound') for r in pr + de)} blocked (cell, slot) pairs per run),
-but few requests collided with them ({sum(r.get('lock_timeout_409_while_blocked') or 0 for r in pr + de)} lock-timeout 409s in total). The visible cost was the
-{min(r.get('requests_without_answer') for r in pr + de)}-{max(r.get('requests_without_answer') for r in pr + de)} requests in flight on the crashed process, which got no answer.
-On AWS, <code>stop-task</code> sends SIGTERM. The coordinator finished its in-flight requests, and the ALB stopped routing to it within its 5 s deregistration delay. Across the 3 runs we saw
-{f(aws_err)} client errors and {f(aws_503)} 503s; the surviving coordinator carried ~{f(mean([r.get('throughput_rps') for r in r5]))} req/s alone, and ECS had a replacement healthy after
-{f(min(r.get('inj_seconds_to_full_strength') or 0 for r in r5))}-{f(max(r.get('inj_seconds_to_full_strength') or 0 for r in r5))} s. No prepared transaction was left for recovery.</p>""")
+    out.append(f"""<p><b>Analysis.</b> Without a logged decision, recovery aborted the in-doubt transactions ({f(min(tp), 1)}-{f(max(tp), 1)} s); with COMMIT logged it
+committed them ({f(min(td), 1)}-{f(max(td), 1)} s), bounded by the 5 s threshold plus one 2 s scan. Only {sum(r.get('lock_timeout_409_while_blocked') or 0 for r in pr + de)} requests
+hit the held locks; the visible cost was {min(r.get('requests_without_answer') for r in pr + de)}-{max(r.get('requests_without_answer') for r in pr + de)} in-flight requests lost per crash.
+On AWS, SIGTERM let the coordinator drain and the ALB deregister it: {f(aws_err)} client errors, {f(aws_503)} 503s, replacement healthy after
+{f(min(r.get('inj_seconds_to_full_strength') or 0 for r in r5))}-{f(max(r.get('inj_seconds_to_full_strength') or 0 for r in r5))} s.</p>""")
     out.append(box("EVIDENCE-BASED CONCLUSION", f"""Recovery resolved <b>{sum(r.get('prepared_at_crash') or 0 for r in pr + de)}/{sum(r.get('prepared_at_crash') or 0 for r in pr + de)}</b> in-doubt transactions in
 {len(pr) + len(de)} crashes, choosing correctly: rollback without a decision, commit with one. The checker was clean in {sum(1 for r in pr + de if r.get('checker_ok'))}/{len(pr + de)} local and
 {sum(1 for r in r5 if r['checker_ok'] and r['violations'] == 0)}/{len(r5)} AWS runs. 2PC's blocking window was ~{f(mean(tp + td), 1)} s. A graceful coordinator stop behind the ALB cost <b>0</b> failed requests.""", concl=True))
-    out.append("""<p><b>Limitations.</b> Crash points are injected at the first cross-shard transaction only; the AWS stop is a graceful SIGTERM
-(ECS stop-task), not a hard kill, and metrics from the stopped task after its last scrape are lost.</p>
-<p class="code"><b>Code and evidence:</b> <code>experiments/e5/</code> (run_local.sh, run.sh) · <code>scripts/crash_test.sh</code> ·
-<code>internal/recovery/</code> · raw: <code>experiments/raw/e5/</code></p>""")
+    out.append("""<p><b>Limitations.</b> Crashes only at the first cross-shard transaction; the AWS stop is graceful, not a hard kill.
+<span class="code">Code: <code>experiments/e5/</code>, <code>scripts/crash_test.sh</code>, <code>internal/recovery/</code>; raw: <code>experiments/raw/e5/</code></span></p>""")
     return "\n".join(out)

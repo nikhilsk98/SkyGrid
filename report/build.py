@@ -1,5 +1,6 @@
 """Builds report/report.html and report/slides.html from experiment results,
-then renders both to PDF with Playwright Chromium.
+then renders them to 3-experiments-report/experiments-report.pdf and
+5-presentation-slides/slides.pdf with Playwright Chromium.
 
     python report/build.py            # HTML + PDF
     python report/build.py --html     # HTML only
@@ -153,9 +154,9 @@ def main() -> int:
     print("wrote report.html and slides.html")
     if "--html" in sys.argv:
         return 0
-    pages = render_pdf(REP / "report.html", REP / "experiments-report.pdf")
+    pages = render_pdf(REP / "report.html", REPO / "3-experiments-report" / "experiments-report.pdf")
     print(f"experiments-report.pdf: {pages} pages")
-    spages = render_pdf(REP / "slides.html", REP / "slides.pdf", slides=True)
+    spages = render_pdf(REP / "slides.html", REPO / "5-presentation-slides" / "slides.pdf", slides=True)
     print(f"slides.pdf: {spages} slides")
     return 0 if pages <= 5 else 1
 

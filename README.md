@@ -17,9 +17,10 @@ compact vehicle for the course topics: partitioning, distributed transactions
 and their blocking behaviour, retries under contention, failure recovery,
 observability and cost-aware cloud deployment.
 
-- **Experiments report (PDF):** [`report/experiments-report.pdf`](report/experiments-report.pdf)
-- **Slides (PDF):** [`report/slides.pdf`](report/slides.pdf)
-- **Project management:** [`docs/project-management.md`](docs/project-management.md)
+- **Experiments report (PDF):** [`3-experiments-report/experiments-report.pdf`](3-experiments-report/experiments-report.pdf)
+- **Slides (PDF):** [`5-presentation-slides/slides.pdf`](5-presentation-slides/slides.pdf)
+- **Project management:** [`2-project-management/project-management.md`](2-project-management/project-management.md)
+- **Community engagement:** [Piazza post](https://piazza.com/class/mtjky38bxxi60o/post/1220)
 - **Design contract:** [`docs/design.md`](docs/design.md) · **API:** [`docs/api.md`](docs/api.md) · **Demo script:** [`docs/demo.md`](docs/demo.md)
 
 ## Architecture
@@ -131,9 +132,11 @@ infra/          Terraform (ECS Fargate) and deploy/destroy/leftover/cost scripts
 loadtest/       Locust workload (mirrors the simulator)
 experiments/    e1..e5 configs, runners, analysis, figures, raw summaries
 scripts/        checkpoint, crash test, fast reset, setup check
-docs/           design, API, project management, demo, lessons-learned notes
-report/         experiments report and slides (HTML sources and PDFs)
-submission/     labeled submission components
+docs/           design, API, demo, lessons-learned notes
+report/         HTML sources and build script for the report and slides
+2-project-management/   project management (md + pdf)
+3-experiments-report/   experiments report PDF and raw per-run data
+5-presentation-slides/  slides PDF
 ```
 
 ## Team and ownership
@@ -148,15 +151,3 @@ submission/     labeled submission components
 | AWS infrastructure (PR #9) | Nikhil Shivakumar |
 | Locust and experiment runners (PR #10) | Aqeel Zaman |
 | Experiments, report, slides, docs | all |
-
-Who committed what is shown in [`docs/project-management.md`](docs/project-management.md).
-
-## Phase checklist
-
-- [x] 0: Setup and contracts
-- [x] 1: Single-shard core
-- [x] 2: Sharding and 2PC
-- [x] 3: Fault tolerance
-- [x] 4: Observability and cloud
-- [x] 5: Experiments
-- [x] 6: Report and demo

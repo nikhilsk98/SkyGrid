@@ -1,6 +1,6 @@
 """Renders a Markdown file to PDF (Letter, 0.6 in margins) with Playwright.
 
-    python docs/tools/md2pdf.py docs/project-management.md docs/project-management.pdf
+    python docs/tools/md2pdf.py 2-project-management/project-management.md 2-project-management/project-management.pdf
 """
 import sys
 from pathlib import Path

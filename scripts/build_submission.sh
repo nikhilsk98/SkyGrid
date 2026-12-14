@@ -1,21 +1,15 @@
 #!/usr/bin/env bash
-# Assembles submission/ from the current tree and builds the ZIP:
-#   submission/ (labeled components) + SkyGrid-source/ (git archive of HEAD).
+# Refreshes 3-experiments-report/raw from experiments/ and builds the submission ZIP:
+#   2-..5-* component folders + SkyGrid-source/ (git archive of HEAD).
+# PDFs are built first with: python report/build.py
+#   and: python docs/tools/md2pdf.py 2-project-management/project-management.md 2-project-management/project-management.pdf
 # Usage: scripts/build_submission.sh [OUT_ZIP]   (default ~/Downloads/SkyGrid-Final-Submission.zip)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 OUT="${1:-$HOME/Downloads/SkyGrid-Final-Submission.zip}"
-SUB=submission
-
-cp report/experiments-report.pdf "$SUB/3-experiments-report/experiments-report.pdf"
-cp report/slides.pdf "$SUB/5-presentation-slides/slides.pdf"
-cp docs/project-management.md "$SUB/2-project-management/project-management.md"
-cp docs/project-management.pdf "$SUB/2-project-management/project-management.pdf"
-cp docs/img/commit-activity.png "$SUB/2-project-management/commit-activity.png"
-sed -i.bak 's#(img/commit-activity.png)#(commit-activity.png)#' "$SUB/2-project-management/project-management.md" && rm -f "$SUB/2-project-management/project-management.md.bak"
 
 # Raw data: per-run summaries, checker reports, client stats, aggregated CSVs.
-RAW="$SUB/3-experiments-report/raw"
+RAW=3-experiments-report/raw
 rm -rf "$RAW"; mkdir -p "$RAW"
 for e in e1 e2 e3 e4 e5; do
   [[ -d "experiments/raw/$e" ]] || continue
@@ -29,10 +23,11 @@ for e in e1 e2 e3 e4 e5; do
 done
 
 TMP=$(mktemp -d)
-mkdir -p "$TMP/SkyGrid-Final-Submission"
-cp -R "$SUB"/. "$TMP/SkyGrid-Final-Submission/"
-git archive --format=tar --prefix=SkyGrid-source/ HEAD | tar -x -C "$TMP/SkyGrid-Final-Submission"
+DEST="$TMP/SkyGrid-Final-Submission"
+mkdir -p "$DEST"
+cp -R 2-project-management 3-experiments-report 5-presentation-slides "$DEST/"
+git archive --format=tar --prefix=SkyGrid-source/ HEAD | tar -x -C "$DEST"
 rm -f "$OUT"
-(cd "$TMP" && zip -qr "$OUT" SkyGrid-Final-Submission)
+(cd "$TMP" && zip -qr "$OUT" SkyGrid-Final-Submission -x '*.DS_Store')
 rm -rf "$TMP"
 echo "wrote $OUT ($(du -h "$OUT" | cut -f1))"

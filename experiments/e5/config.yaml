@@ -1,0 +1,5 @@
+# E5 (AWS part): stop one of two coordinator tasks 20 s into the measured
+# window while load runs; the local crash-injection part is e5/run_local.sh.
+configs:
+  - {name: aws-stop-coordinator, coordinators: 2, shards: 4, users: 100, rate_per_user: 2,
+     locust_env: {CROSS_SHARD_RATIO: 0.5}, inject: stop_coordinator, inject_after_s: 20}

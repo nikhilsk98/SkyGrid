@@ -1,0 +1,8 @@
+# E2: cost of 2PC (AWS). 4 shards, scattered placement, 2 coordinators.
+# Cross-shard mode: with probability CROSS_SHARD_RATIO the path crosses shards,
+# otherwise it stays inside the origin region (single shard).
+configs:
+  - {name: cross-0,  coordinators: 2, shards: 4, users: 100, rate_per_user: 2, locust_env: {CROSS_SHARD_RATIO: 0.0}}
+  - {name: cross-25, coordinators: 2, shards: 4, users: 100, rate_per_user: 2, locust_env: {CROSS_SHARD_RATIO: 0.25}}
+  - {name: cross-50, coordinators: 2, shards: 4, users: 100, rate_per_user: 2, locust_env: {CROSS_SHARD_RATIO: 0.5}}
+  - {name: cross-75, coordinators: 2, shards: 4, users: 100, rate_per_user: 2, locust_env: {CROSS_SHARD_RATIO: 0.75}}

@@ -158,16 +158,23 @@ because flights are written best-effort (section 4).
 ## 8. Placement strategies
 
 - `scattered` (seeded default): `shard = region_id % shard_count`.
-- `neighbor` (Phase 5): adjacent regions grouped on the same shard,
-  e.g. each row of 5 regions on one shard.
+- `neighbor`: each shard owns one contiguous block of regions in row-major
+  order, `shard = region_id * shard_count / region_count` (integer division).
+  With 5 x 4 regions: 4 shards = one row each, 2 shards = top and bottom half,
+  1 shard = everything.
 - Switching placement = rewrite `routing_table` + bump `routing_version`
-  (only on an empty system until live rebalancing exists).
+  (only on an empty system until live rebalancing exists). `cmd/seed`
+  (`make seed-routing ARGS="-shards N -placement scattered|neighbor"`) does
+  both in one transaction and refuses while reservations exist unless
+  `-force` is given.
+- Coordinators cache the table (`internal/router.TableRouter`), check
+  `routing_version` every `coordinator.routing_refresh_ms`, and reload the
+  whole table when it changes. A region with status `MIGRATING` is answered
+  with `503 region <N> is migrating`.
 
 ## Known limitations
 
-- `migrations/metadata/002_seed_routing.sql` seeds exactly 20 regions with
-  `region_id % 4`, and `scripts/verify_setup.sh` expects 20 regions and
-  shards 0-3. Changing `grid.region_cols`, `grid.region_rows` or the shard list
-  in `config/skygrid.yaml` does **not** update `routing_table`; until a
-  routing-seed tool is added in Phase 4, keep the default 5 x 4 regions and
-  4 shards.
+- `migrations/metadata/002_seed_routing.sql` seeds 20 regions with
+  `region_id % 4`; run `cmd/seed` to use another shard count or placement.
+  The shard count used is chosen by the seed (1 to the number of shards in
+  `config/skygrid.yaml`); unused shards stay empty.

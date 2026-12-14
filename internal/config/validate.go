@@ -57,7 +57,11 @@ func (c *Config) Validate() error {
 	if co.MaxAttempts < 1 {
 		add("coordinator.max_attempts must be at least 1, got %d", co.MaxAttempts)
 	}
-	positive("coordinator.backoff_base_ms", co.BackoffBaseMS)
+	// 0 is allowed and means "retry immediately" (no backoff), which the
+	// retry-policy experiment compares against full jitter.
+	if co.BackoffBaseMS < 0 {
+		add("coordinator.backoff_base_ms must be >= 0 (0 = no backoff), got %d", co.BackoffBaseMS)
+	}
 	positive("coordinator.backoff_max_ms", co.BackoffMaxMS)
 	if co.BackoffBaseMS > 0 && co.BackoffMaxMS > 0 && co.BackoffMaxMS < co.BackoffBaseMS {
 		add("coordinator.backoff_max_ms (%d) must be >= coordinator.backoff_base_ms (%d)", co.BackoffMaxMS, co.BackoffBaseMS)

@@ -1,0 +1,5 @@
+# E3: placement (AWS). Same workload (25% of destinations in another region),
+# 4 shards, 2 coordinators; only the region -> shard map changes.
+configs:
+  - {name: scattered, coordinators: 2, shards: 4, placement: scattered, users: 100, rate_per_user: 2, locust_env: {CROSS_REGION_RATIO: 0.25}}
+  - {name: neighbor,  coordinators: 2, shards: 4, placement: neighbor,  users: 100, rate_per_user: 2, locust_env: {CROSS_REGION_RATIO: 0.25}}

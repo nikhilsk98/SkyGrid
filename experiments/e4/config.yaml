@@ -1,0 +1,7 @@
+# E4: scaling (AWS). Shards in use 1/2/4 with 1/2/2 coordinators, neighbor
+# placement, 25% cross-region destinations. Offered load is high enough to
+# saturate the smallest setup.
+configs:
+  - {name: s1-c1, coordinators: 1, shards: 1, placement: neighbor, users: 300, rate_per_user: 2, locust_env: {CROSS_REGION_RATIO: 0.25}}
+  - {name: s2-c2, coordinators: 2, shards: 2, placement: neighbor, users: 300, rate_per_user: 2, locust_env: {CROSS_REGION_RATIO: 0.25}}
+  - {name: s4-c2, coordinators: 2, shards: 4, placement: neighbor, users: 300, rate_per_user: 2, locust_env: {CROSS_REGION_RATIO: 0.25}}

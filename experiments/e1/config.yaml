@@ -1,0 +1,14 @@
+# E1: correctness under contention + retry policy (local).
+# Hot spot: 80% of destinations in region 12. Each user offers 2 req/s.
+# 4 shards, scattered placement, one coordinator.
+configs:
+  - {name: hot-u50,  users: 50,  rate_per_user: 2, locust_env: {HOT_SPOT: 1}}
+  - {name: hot-u200, users: 200, rate_per_user: 2, locust_env: {HOT_SPOT: 1}}
+  - {name: hot-u500, users: 500, rate_per_user: 2, locust_env: {HOT_SPOT: 1}}
+  # Retry policies at 200 users (hot-u200 above is the full-jitter default:
+  # max_attempts 5, backoff_base_ms 10, backoff_max_ms 200).
+  - {name: retry-none,      users: 200, rate_per_user: 2, locust_env: {HOT_SPOT: 1},
+     coordinator_env: {SKYGRID_COORDINATOR_MAX_ATTEMPTS: 1}}
+  - {name: retry-nobackoff, users: 200, rate_per_user: 2, locust_env: {HOT_SPOT: 1},
+     coordinator_env: {SKYGRID_COORDINATOR_BACKOFF_BASE_MS: 0}}
+  - {name: retry-jitter,    users: 200, rate_per_user: 2, locust_env: {HOT_SPOT: 1}}

@@ -16,3 +16,17 @@ infra/terraform/*.tfvars
 .idea/
 .vscode/
 .DS_Store
+
+# Experiment output: summaries are committed, bulky Locust files are not.
+experiments/raw-dry/
+experiments/raw/_logs/
+!experiments/**/runs.csv
+!experiments/**/results.csv
+__pycache__/
+deploy/prometheus/targets/aws.json
+# Bulky per-run files stay local; summaries and checker reports are committed.
+experiments/raw/**/locust*
+experiments/raw/**/outcomes-*.json
+experiments/raw/**/sim/
+experiments/raw/**/*.log
+!submission/**/*.csv

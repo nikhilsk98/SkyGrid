@@ -1,0 +1,8 @@
+terraform/.terraform/
+terraform/*.tfstate
+terraform/*.tfstate.*
+terraform/.terraform.lock.hcl.bak
+terraform/generated.auto.tfvars
+terraform/terraform.tfvars
+terraform/tfplan
+state/

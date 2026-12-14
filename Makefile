@@ -32,7 +32,7 @@ lint:
 fmt:
 	golangci-lint fmt ./...
 
-SERVICES := coordinator recovery simulator checker seed
+SERVICES := coordinator recovery simulator checker seed ops
 
 # Build every binary into bin/.
 build:

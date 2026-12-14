@@ -1,0 +1,4 @@
+[
+  {"targets": ["host.docker.internal:8081", "host.docker.internal:8082"], "labels": {"service": "coordinator", "env": "local"}},
+  {"targets": ["host.docker.internal:9101"], "labels": {"service": "recovery", "env": "local"}}
+]

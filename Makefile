@@ -1,4 +1,4 @@
-.PHONY: seed-routing up down reset verify logs psql-meta psql-shard lint fmt build test docker-build run-coordinator run-simulator check test-integration checkpoint1
+.PHONY: obs-up obs-down seed-routing up down reset verify logs psql-meta psql-shard lint fmt build test docker-build run-coordinator run-simulator check test-integration checkpoint1
 
 up:
 	docker compose up -d --wait
@@ -67,6 +67,14 @@ run-simulator:
 # Verify the safety invariants on every shard (exit 0 clean, 1 violations, 2 error).
 check:
 	go run ./cmd/checker $(ARGS)
+
+# Prometheus (:9090) and Grafana (:3000, dashboard "SkyGrid") on the laptop.
+obs-up:
+	docker compose --profile obs up -d prometheus grafana
+
+obs-down:
+	docker compose --profile obs stop prometheus grafana
+	docker compose --profile obs rm -f prometheus grafana
 
 # Rewrite routing_table, e.g. make seed-routing ARGS="-shards 2 -placement neighbor".
 seed-routing:

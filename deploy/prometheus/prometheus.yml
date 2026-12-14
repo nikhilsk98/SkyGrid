@@ -1,0 +1,15 @@
+# Prometheus for SkyGrid. Runs on the laptop only (make obs-up).
+# Targets come from JSON files in targets/ (file_sd), so the same setup
+# scrapes local processes (targets/local.json) or, during AWS runs, the
+# coordinator and recovery tasks' public IPs (targets/aws.json, written by
+# infra/scripts/targets.sh).
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+scrape_configs:
+  - job_name: skygrid
+    metrics_path: /metrics
+    file_sd_configs:
+      - files: ["/etc/prometheus/targets/*.json"]
+        refresh_interval: 15s

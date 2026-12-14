@@ -1,0 +1,96 @@
+{
+ "experiment": "e2",
+ "config": "cross-0",
+ "run": 3,
+ "target": "aws",
+ "shards": 4,
+ "placement": "scattered",
+ "users": 100,
+ "rate_per_user": 2.0,
+ "offered_rps": 200.0,
+ "warmup_s": 10,
+ "run_s": 60,
+ "locust_env": {
+  "CROSS_SHARD_RATIO": "0.0"
+ },
+ "window": [
+  1797236980.582418,
+  1797237040.582418
+ ],
+ "reset": {
+  "rolled_back_prepared": 0,
+  "shards": 4
+ },
+ "seed": {
+  "cross_shard_neighbor_pairs": 31,
+  "placement": "scattered",
+  "routing_version": 4,
+  "shards": 4
+ },
+ "server": {
+  "window_s": 60.0,
+  "requests": {
+   "conflict": 3709.9127414033364,
+   "invalid": 0.0,
+   "reserved": 8272.85209288805,
+   "unavailable": 0.0
+  },
+  "twopc": {
+   "abort": 0.0,
+   "commit": 0.0
+  },
+  "retries": {
+   "lock_timeout": 1.006544859558222,
+   "shard_error": 0.0,
+   "unique_violation": 27275.105013113272
+  },
+  "shard_txns": {
+   "0": 2127.1183457920915,
+   "1": 2064.9399191608163,
+   "2": 2061.6683619820506,
+   "3": 2019.1254659530905
+  },
+  "recovery_actions": {
+   "commit": 0.0,
+   "rollback": 0.0
+  },
+  "latency": {
+   "all_p50_ms": 43.0750429169262,
+   "all_p95_ms": 144.04321128088299,
+   "all_p99_ms": 190.77162030251918,
+   "all_count": 11982.764834291385,
+   "single_p50_ms": 43.0750429169262,
+   "single_p95_ms": 144.04321128088299,
+   "single_p99_ms": 190.77162030251918,
+   "single_count": 11982.764834291385,
+   "cross_p50_ms": null,
+   "cross_p95_ms": null,
+   "cross_p99_ms": null,
+   "cross_count": null
+  },
+  "throughput_rps": 199.71274723818976,
+  "reserved_rps": 137.88086821480084
+ },
+ "client_outcomes": {
+  "reserve:single|200": 10052,
+  "reserve:single|409": 3926
+ },
+ "checker": {
+  "ok": true,
+  "violation_count": 8,
+  "summary": {
+   "ok": true,
+   "warnings": [],
+   "counts": {
+    "shards": 4,
+    "reservations": 153009,
+    "txns": 10052,
+    "flights": 10052,
+    "aborted_txns": 0,
+    "commit_txns": 0,
+    "cross_shard_txns": 0
+   },
+   "duration_ms": 428
+  }
+ }
+}

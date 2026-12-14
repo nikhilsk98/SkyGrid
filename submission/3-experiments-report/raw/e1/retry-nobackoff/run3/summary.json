@@ -1,0 +1,100 @@
+{
+ "experiment": "e1",
+ "config": "retry-nobackoff",
+ "run": 3,
+ "target": "local",
+ "shards": 4,
+ "placement": "scattered",
+ "users": 200,
+ "rate_per_user": 2.0,
+ "offered_rps": 400.0,
+ "warmup_s": 10,
+ "run_s": 60,
+ "locust_env": {
+  "HOT_SPOT": "1"
+ },
+ "window": [
+  1797241255.853141,
+  1797241315.853141
+ ],
+ "reset": {
+  "rolled_back_prepared": 0,
+  "shards": 4
+ },
+ "seed": {
+  "cross_shard_neighbor_pairs": 31,
+  "placement": "scattered",
+  "routing_version": 29,
+  "shards": 4
+ },
+ "server": {
+  "window_s": 60.0,
+  "requests": {
+   "conflict": 19745.827424457293,
+   "invalid": 0.0,
+   "reserved": 4234.7550998145525,
+   "unavailable": 0.0
+  },
+  "twopc": {
+   "abort": 91525.03545325625,
+   "commit": 1683.2115195811061
+  },
+  "retries": {
+   "lock_timeout": 0.0,
+   "shard_error": 0.0,
+   "unique_violation": 85314.71582851533
+  },
+  "shard_txns": {
+   "0": 2272.281007963347,
+   "1": 1648.303698047344,
+   "2": 1712.664994000218,
+   "3": 1863.2049743645684
+  },
+  "recovery_actions": {
+   "commit": 0.0,
+   "rollback": 0.0
+  },
+  "latency": {
+   "all_p50_ms": 233.6202210545389,
+   "all_p95_ms": 293.3674578728031,
+   "all_p99_ms": 298.67832336775984,
+   "all_count": 23980.582524271846,
+   "single_p50_ms": 43.57558139534884,
+   "single_p95_ms": 163.38541666666666,
+   "single_p99_ms": 192.81597222222223,
+   "single_count": 4623.104614377659,
+   "cross_p50_ms": 246.41519690746557,
+   "cross_p95_ms": 294.64695578642187,
+   "cross_p99_ms": 298.9342232423291,
+   "cross_count": 19357.477909894187
+  },
+  "throughput_rps": 399.67637540453075,
+  "reserved_rps": 70.57925166357587
+ },
+ "client_outcomes": {
+  "reserve:cross|200": 368,
+  "reserve:cross|409": 1027,
+  "reserve:hot|200": 2499,
+  "reserve:hot|409": 19761,
+  "reserve:single|200": 2967,
+  "reserve:single|409": 1378
+ },
+ "checker": {
+  "ok": true,
+  "violation_count": 8,
+  "summary": {
+   "ok": true,
+   "warnings": [],
+   "counts": {
+    "shards": 4,
+    "reservations": 194614,
+    "txns": 5834,
+    "flights": 5834,
+    "aborted_txns": 0,
+    "commit_txns": 2665,
+    "cross_shard_txns": 2665
+   },
+   "duration_ms": 98
+  }
+ }
+}

@@ -230,7 +230,8 @@ def repetition(exp: str, config_name: str, k: int, *, shards: int, placement: st
         "locust_env": {kk: str(v) for kk, v in locust_env.items()},
         "window": [t0, t1], "reset": reset, "seed": seeded,
         "server": metrics, "client_outcomes": merge_outcomes(out),
-        "checker": {"ok": check.get("ok"), "violation_count": len(check.get("violations") or []),
+        "checker": {"ok": check.get("ok"),
+                    "violation_count": sum(int(v.get("count", 0)) for v in check.get("violations") or []),
                     "summary": {kk: v for kk, v in check.items() if kk not in ("violations",)}},
     }
     with open(out / "checker.json", "w") as f:

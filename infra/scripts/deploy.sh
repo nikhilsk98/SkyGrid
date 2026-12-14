@@ -15,7 +15,10 @@ check_creds
 left=$(minutes_left)
 log "lab credentials: about $left minutes left"
 if (( left < ${MIN_MINUTES:-40} )); then log "too little time left; not deploying"; exit 1; fi
-[[ -f "$STATE_DIR/session_start" ]] || date +%s > "$STATE_DIR/session_start"
+# A new session starts unless one is still open (start without end).
+if [[ ! -f "$STATE_DIR/session_start" || -f "$STATE_DIR/session_end" ]]; then
+  date +%s > "$STATE_DIR/session_start"; rm -f "$STATE_DIR/session_end"
+fi
 
 CIDR=$(operator_cidr)
 VARS=(-var "operator_cidr=$CIDR" -var "shard_db_count=$SHARD_DB_COUNT" -var "coordinator_count=$COORDINATOR_COUNT" -var "image_tag=$IMAGE_TAG")

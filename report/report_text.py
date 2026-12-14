@@ -53,6 +53,7 @@ Checker: <b>{n['clean_runs']}/{n['total_runs']} runs passed with zero violations
 
     # ---------------------------------------------------------------- E1
     out.append('<h2>E1: correctness under contention, and the retry policy (local)</h2>')
+    out.append("""<p><b>Purpose &amp; trade-off.</b> We test whether a hot spot ever causes a double booking, and whether retries (with or without backoff) raise reservations enough to justify their extra latency and load.</p>""")
     out.append(f"""<p><b>Setup.</b> Hot spot: 80% of destinations in region 12. 4 shards, 1 coordinator. Locust at 50/200/500 users × 2 req/s;
 at 200 users, <code>max_attempts=1</code> vs no backoff vs full jitter (5 attempts, 10-200 ms).</p>""")
     out.append(fig("e1_contention", "Left: reserved/s and conflict share vs. load. Middle and right: reserved/s and p99 by retry policy at 200 users. Bars = mean of 3 runs, dots = runs."))
@@ -77,6 +78,7 @@ Retrying raised goodput <b>{f(100 * ((rj.get('reserved_rps') or 0) / (rn.get('re
 
     # ---------------------------------------------------------------- E2
     out.append('<h2>E2: the cost of two-phase commit (AWS)</h2>')
+    out.append("""<p><b>Purpose &amp; trade-off.</b> We measure what atomic cross-shard reservations cost in latency and goodput as the cross-shard share grows, since 2PC runs PREPARE on every shard plus a decision insert and holds locks across those round trips.</p>""")
     out.append(f"""<p><b>Setup.</b> 4 shards (scattered), 2 coordinators, 200 req/s offered. With probability <i>p</i> ∈ {{0, 0.25, 0.5, 0.75}}
 the path crosses shards (PREPARE on each participant + decision insert + COMMIT PREPARED).</p>""")
     out.append(fig("e2_2pc_cost", "Left: server-side median latency of single-shard vs cross-shard requests. Right: overall p99 and reserved/s. Mean of 3 runs, dots = runs."))
@@ -102,6 +104,7 @@ as prepared transactions hold locks longer. 0 violations and 0 partial commits i
 
     # ---------------------------------------------------------------- E3
     out.append('<h2>E3: placement, scattered vs neighbor (AWS)</h2>')
+    out.append("""<p><b>Purpose &amp; trade-off.</b> We test whether keeping neighboring regions on the same shard reduces 2PC, at the risk of concentrating a hot block of regions on one shard.</p>""")
     out.append(f"""<p><b>Setup.</b> <code>scattered</code> (<i>region</i> mod 4, 31 cross-shard neighbor pairs) vs <code>neighbor</code> (blocks of adjacent regions, 15 pairs).
 4 shards, 2 coordinators, 200 req/s, 25% of destinations in another region. Only the routing table changes.</p>""")
     out.append(fig("e3_placement", "Share of requests that needed 2PC, and p50/p99 latency, per placement. Mean of 3 runs, dots = runs."))
@@ -122,6 +125,7 @@ with no code change; at 25% cross-region the latency effect is small (p50 {f(sc.
 
     # ---------------------------------------------------------------- E4
     out.append('<h2>E4: scaling with shards (AWS)</h2>')
+    out.append("""<p><b>Purpose &amp; trade-off.</b> We test whether more shards raise throughput, given that on the same grid more shards also mean more paths that cross shards.</p>""")
     out.append(f"""<p><b>Setup.</b> Neighbor placement, 25% cross-region, 300 closed-loop users × 2 req/s (600 offered).
 1 / 2 / 4 shards in use with 1 / 2 / 2 coordinators.</p>""")
     out.append(fig("e4_scaling", "Server-side throughput (answered and reserved per second) and latency per setup. Mean of 3 runs, dots = runs."))
@@ -150,6 +154,7 @@ Goodput scaled sublinearly ({f(_ratio(s4.get('reserved_rps'), s1.get('reserved_r
 
     # ---------------------------------------------------------------- E5
     out.append('<h2>E5: coordinator failure (local crash points + AWS task stop)</h2>')
+    out.append("""<p><b>Purpose &amp; trade-off.</b> We measure how long 2PC blocks after a coordinator crash and how quickly recovery resolves in-doubt transactions: waiting longer before resolving avoids racing a live coordinator, waiting less shortens blocking.</p>""")
     out.append(f"""<p><b>Setup.</b> 2PC blocks: after a coordinator dies post-PREPARE, locks stay held until recovery resolves transactions older than 5 s.
 <i>Local</i>: <code>CRASH_AFTER=prepare|decision</code> kills the coordinator on its first cross-shard transaction (50 req/s, 50% cross-shard), 3 runs each.
 <i>AWS</i>: <code>aws ecs stop-task</code> on one of 2 coordinators at 200 req/s, 3 runs.</p>""")

@@ -210,6 +210,10 @@ func (s *Service) reserve(ctx context.Context, req Request) Result {
 			if errors.Is(err, grid.ErrInvalidSlot) || errors.Is(err, grid.ErrOutOfRange) {
 				return Result{Outcome: Invalid, TxnID: txn, StartSlot: slot, Attempts: attempt, Reason: err.Error()}
 			}
+			var migrating *router.MigratingError
+			if errors.As(err, &migrating) {
+				return Result{Outcome: Unavailable, TxnID: txn, StartSlot: slot, Attempts: attempt, Reason: migrating.Error()}
+			}
 			return Result{Outcome: Unavailable, TxnID: txn, StartSlot: slot, Attempts: attempt,
 				Reason: "routing unavailable: " + err.Error()}
 		}

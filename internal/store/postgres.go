@@ -37,9 +37,9 @@ type Postgres struct {
 	pools map[int]*pgxpool.Pool // shard ID -> pool; nil if unreachable at startup
 }
 
-// NewPostgres opens one pool per configured shard. It fails only if shard 0
-// is unreachable; any other unreachable shard is logged as a warning (Phase 1
-// only uses shard 0) and every Reserve on it returns a ShardError.
+// NewPostgres opens one pool per configured shard. It fails only if no shard
+// is reachable; an unreachable shard is logged as a warning and every call on
+// it returns a ShardError (the routing seed decides which shards are used).
 func NewPostgres(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Postgres, error) {
 	size := cfg.Coordinator.PoolSizePerShard
 	if size <= 0 || size > math.MaxInt32 {
@@ -49,17 +49,18 @@ func NewPostgres(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Po
 	for _, sh := range cfg.Shards {
 		pool, err := db.NewPool(ctx, sh.DSN, int32(size)) // #nosec G115 -- range checked above
 		if err != nil {
-			if sh.ID == 0 {
-				p.Close()
-				return nil, fmt.Errorf("store: shard 0: %w", err)
-			}
 			log.Warn("shard unreachable at startup", slog.Int("shard", sh.ID), slog.Any("error", err))
 			p.pools[sh.ID] = nil
 			continue
 		}
 		p.pools[sh.ID] = pool
 	}
-	return p, nil
+	for _, pool := range p.pools {
+		if pool != nil {
+			return p, nil
+		}
+	}
+	return nil, errors.New("store: no shard is reachable")
 }
 
 // Reserve implements Store: BEGIN; set lock_timeout; INSERT all rows; COMMIT.

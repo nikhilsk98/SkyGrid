@@ -333,3 +333,25 @@ func TestNewRequiresDeps(t *testing.T) {
 		t.Error("New with no deps succeeded")
 	}
 }
+
+// migratingRouter reports region 0 as migrating.
+type migratingRouter struct{}
+
+func (migratingRouter) ShardFor(_ context.Context, region int) (int, error) {
+	if region == 0 {
+		return 0, &router.MigratingError{Region: 0}
+	}
+	return 0, nil
+}
+
+func TestMigratingRegionIsUnavailable(t *testing.T) {
+	env := newEnv(t)
+	env.svc.d.Router = migratingRouter{}
+	res := env.svc.Reserve(context.Background(), apiRequest())
+	if res.Outcome != Unavailable || res.Reason != "region 0 is migrating" {
+		t.Fatalf("got %+v", res)
+	}
+	if len(env.store.calls) != 0 {
+		t.Errorf("store called %d times", len(env.store.calls))
+	}
+}

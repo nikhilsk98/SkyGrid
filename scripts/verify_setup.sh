@@ -4,7 +4,9 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 
 PGUSER="${POSTGRES_USER:-skygrid}"
-SHARDS=(0 1 2 3)
+# Shard containers to check (default 0-3) and the region count of the grid.
+read -r -a SHARDS <<<"${SHARDS:-0 1 2 3}"
+REGIONS="${REGIONS:-20}"
 fail=0
 
 ok()  { echo "  OK    $1"; }
@@ -32,7 +34,7 @@ done
 
 echo "Checking metadata..."
 regions=$(q metadata "SELECT count(*) FROM routing_table")
-if [[ "$regions" == "20" ]]; then ok "routing_table has 20 regions"; else bad "routing_table has ${regions:-?} regions (expected 20)"; fi
+if [[ "$regions" == "$REGIONS" ]]; then ok "routing_table has $REGIONS regions"; else bad "routing_table has ${regions:-?} regions (expected $REGIONS)"; fi
 
 version=$(q metadata "SELECT version || ' (' || placement || ')' FROM routing_version")
 if [[ -n "$version" ]]; then ok "routing_version = $version"; else bad "routing_version missing"; fi

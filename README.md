@@ -100,7 +100,7 @@ Ports: metadata `5440`, shards `5450`-`5453` (user/password `skygrid` locally).
 
 ## Phase checklist
 
-- [ ] 0: Setup and contracts (`make verify` passes on every laptop)
+- [x] 0: Setup and contracts (`make verify` passes on every laptop)
 - [x] 1: Single-shard core
 - [ ] 2: Sharding and 2PC
 - [ ] 3: Fault tolerance

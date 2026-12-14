@@ -107,6 +107,8 @@ func run(ctx context.Context, args []string, stdout, logOut io.Writer) int {
 // wire builds config -> grid -> txnid generator -> store -> router ->
 // metadata -> service -> HTTP handler. closeAll closes every pool.
 func wire(ctx context.Context, cfg *config.Config, g *grid.Grid, log *slog.Logger) (http.Handler, func(), error) {
+	cfg.Coordinator.ID = resolveID(cfg.Coordinator.ID, os.Hostname, txnid.MaxCoordinatorIDLen)
+	log.Info("coordinator id", slog.String("id", cfg.Coordinator.ID))
 	ids, err := txnid.NewGenerator(cfg.Coordinator.ID, nil)
 	if err != nil {
 		return nil, nil, err

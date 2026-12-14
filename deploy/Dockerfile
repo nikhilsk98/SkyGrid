@@ -17,7 +17,8 @@ RUN --mount=type=cache,target=/go/pkg/mod go mod download
 
 COPY cmd/ cmd/
 COPY internal/ internal/
-RUN test -n "$SERVICE" || (echo "build arg SERVICE is required (coordinator|recovery|simulator|checker)" && exit 1)
+COPY migrations/ migrations/
+RUN test -n "$SERVICE" || (echo "build arg SERVICE is required (coordinator|recovery|simulator|checker|seed|ops)" && exit 1)
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \

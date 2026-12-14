@@ -123,10 +123,24 @@ func wire(ctx context.Context, cfg *config.Config, g *grid.Grid, log *slog.Logge
 		return nil, nil, err
 	}
 
+	shardIDs := make([]int, 0, len(cfg.Shards))
+	for _, sh := range cfg.Shards {
+		shardIDs = append(shardIDs, sh.ID)
+	}
+	rt, err := router.NewTableRouter(startCtx, meta, g.RegionCount(), shardIDs, log)
+	if err != nil {
+		shards.Close()
+		meta.Close()
+		return nil, nil, err
+	}
+	go rt.Run(ctx, cfg.Coordinator.RoutingRefresh())
+	version, placement := rt.Version()
+	log.Info("routing table loaded", slog.Int64("version", version), slog.String("placement", placement))
+
 	co := cfg.Coordinator
 	svc, err := reserve.New(reserve.Deps{
 		Grid:    g,
-		Router:  router.SingleShardRouter{},
+		Router:  rt,
 		Store:   shards,
 		Flights: meta,
 		IDs:     ids,

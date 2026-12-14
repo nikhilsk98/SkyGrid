@@ -15,6 +15,7 @@ import (
 	"flag"
 	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
@@ -22,6 +23,7 @@ import (
 
 	"github.com/nikhilsk98/SkyGrid/internal/cli"
 	"github.com/nikhilsk98/SkyGrid/internal/metadata"
+	"github.com/nikhilsk98/SkyGrid/internal/metrics"
 	"github.com/nikhilsk98/SkyGrid/internal/recovery"
 	"github.com/nikhilsk98/SkyGrid/internal/store"
 )
@@ -41,6 +43,7 @@ func run(ctx context.Context, args []string, logOut io.Writer) int {
 	configPath := cli.ConfigFlag(fs)
 	once := fs.Bool("once", false, "scan once and exit (exit 1 if anything could not be resolved)")
 	minAge := fs.Duration("min-age", -1, "only resolve prepared transactions older than this (default recovery.prepared_age_threshold_ms)")
+	metricsAddr := fs.String("metrics-addr", ":9101", "serve GET /metrics and /health here (empty: off; ignored with -once)")
 	cfg, err := cli.Load(fs, args, configPath)
 	if errors.Is(err, flag.ErrHelp) {
 		return 0
@@ -77,7 +80,17 @@ func run(ctx context.Context, args []string, logOut io.Writer) int {
 	}
 	defer meta.Close()
 
-	res := &recovery.Resolver{Store: shards, Decisions: meta, MinAge: age, Log: log}
+	m := metrics.New()
+	res := &recovery.Resolver{Store: shards, Decisions: meta, MinAge: age, Log: log, OnAction: func(a recovery.Action) {
+		if a.Err != nil {
+			return
+		}
+		if a.Decision == metadata.DecisionCommit {
+			m.RecoveryAction("commit")
+		} else {
+			m.RecoveryAction("rollback")
+		}
+	}}
 	report := func(st recovery.Stats) {
 		if st.Found > 0 || st.Errors > 0 || len(st.ShardsDown) > 0 {
 			log.Info("scan", slog.Int("found", st.Found), slog.Int("committed", st.Committed),
@@ -92,6 +105,22 @@ func run(ctx context.Context, args []string, logOut io.Writer) int {
 			return 1
 		}
 		return 0
+	}
+	if *metricsAddr != "" {
+		mux := http.NewServeMux()
+		mux.Handle("GET /metrics", m.Handler())
+		mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"status":"ok"}` + "\n"))
+		})
+		srv := &http.Server{Addr: *metricsAddr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+		go func() {
+			if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				log.Error("metrics server failed", slog.Any("error", err))
+			}
+		}()
+		defer func() { _ = srv.Shutdown(context.WithoutCancel(ctx)) }()
+		log.Info("metrics listening", slog.String("addr", *metricsAddr))
 	}
 	res.Run(ctx, cfg.Recovery.ScanInterval(), report)
 	log.Info("stopped")

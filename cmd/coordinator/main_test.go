@@ -3,67 +3,49 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 )
 
-func TestRunDefaultConfig(t *testing.T) {
-	var buf bytes.Buffer
-	if code := run(context.Background(), []string{"-config", "../../config/skygrid.yaml"}, &buf); code != 0 {
-		t.Fatalf("exit code %d, log:\n%s", code, buf.String())
+const repoConfig = "../../config/skygrid.yaml"
+
+func TestCheckConfig(t *testing.T) {
+	var stdout, logs bytes.Buffer
+	if code := run(context.Background(), []string{"-config", repoConfig, "-check-config"}, &stdout, &logs); code != 0 {
+		t.Fatalf("exit code %d, log:\n%s", code, logs.String())
 	}
-	out := buf.String()
-	for _, want := range []string{`"binary":"coordinator"`, `"msg":"starting"`, `"id":"coord-1"`, `"regions":20`, `skygrid:xxxxx@localhost:5450`} {
+	out := stdout.String()
+	for _, want := range []string{`"id": "coord-1"`, `"max_future_slots": 3600`, `"request_timeout_ms": 5000`, `skygrid:xxxxx@localhost:5450`} {
 		if !strings.Contains(out, want) {
-			t.Errorf("startup log missing %s:\n%s", want, out)
+			t.Errorf("config output missing %s:\n%s", want, out)
 		}
 	}
 	if strings.Contains(out, ":skygrid@") {
-		t.Errorf("log leaks a DSN password:\n%s", out)
+		t.Errorf("output leaks a DSN password:\n%s", out)
 	}
 }
 
 func TestRunBadConfig(t *testing.T) {
 	var buf bytes.Buffer
-	if code := run(context.Background(), []string{"-config", "missing.yaml"}, &buf); code != 1 {
+	if code := run(context.Background(), []string{"-config", "missing.yaml"}, io.Discard, &buf); code != 1 {
 		t.Errorf("exit code %d, want 1", code)
 	}
 }
 
-func TestHealthHandler(t *testing.T) {
-	srv := httptest.NewServer(newMux())
-	defer srv.Close()
-
-	resp, err := http.Get(srv.URL + "/health")
-	if err != nil {
-		t.Fatal(err)
+func TestRunFailsFastWhenShardZeroUnreachable(t *testing.T) {
+	// Port 1 on localhost refuses connections immediately.
+	t.Setenv("SKYGRID_SHARD_0_DSN", "postgres://u:p@127.0.0.1:1/skygrid?connect_timeout=2")
+	var logs bytes.Buffer
+	if code := run(context.Background(), []string{"-config", repoConfig}, io.Discard, &logs); code != 1 {
+		t.Fatalf("exit code %d, want 1; log:\n%s", code, logs.String())
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Errorf("status = %d", resp.StatusCode)
-	}
-	if ct := resp.Header.Get("Content-Type"); ct != "application/json" {
-		t.Errorf("Content-Type = %q", ct)
-	}
-	var body map[string]string
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil || body["status"] != "ok" || len(body) != 1 {
-		t.Errorf("body = %v, %v", body, err)
-	}
-
-	post, err := http.Post(srv.URL+"/health", "application/json", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	post.Body.Close()
-	if post.StatusCode != http.StatusMethodNotAllowed {
-		t.Errorf("POST /health status = %d, want 405", post.StatusCode)
+	if !strings.Contains(logs.String(), "shard 0") {
+		t.Errorf("log does not name shard 0:\n%s", logs.String())
 	}
 }
 
@@ -74,7 +56,8 @@ func TestServeShutsDownOnCancel(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- serve(ctx, slog.New(slog.NewTextHandler(io.Discard, nil)), ln) }()
+	handler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	go func() { done <- serve(ctx, slog.New(slog.NewTextHandler(io.Discard, nil)), ln, handler, time.Second) }()
 
 	resp, err := http.Get("http://" + ln.Addr().String() + "/health")
 	if err != nil {

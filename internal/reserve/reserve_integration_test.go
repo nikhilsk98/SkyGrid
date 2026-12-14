@@ -1,6 +1,3 @@
-//go:build reserve_integration
-
-// Disabled until internal/reserve (Anuj's anuj/coordinator-phase1) is merged; run with -tags reserve_integration.
 package reserve
 
 import (

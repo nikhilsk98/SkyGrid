@@ -96,6 +96,12 @@ type Summary struct {
 	// RetryDistribution maps "attempts needed" to how many RESERVED or
 	// CONFLICT responses needed that many attempts.
 	RetryDistribution map[string]int `json:"retry_distribution"`
+
+	// CrossShardReserved is the fraction of RESERVED answers with
+	// cross_shard=true; LatencyCross / LatencySingle split RESERVED latency.
+	CrossShardReserved float64 `json:"cross_shard_reserved"`
+	LatencySingle      Latency `json:"latency_single_shard"`
+	LatencyCross       Latency `json:"latency_cross_shard"`
 }
 
 // Summarize computes the summary of a run.
@@ -113,7 +119,7 @@ func Summarize(run string, cfg any, startedAt time.Time, elapsed time.Duration, 
 		},
 		RetryDistribution: map[string]int{},
 	}
-	var all, reserved []float64
+	var all, reserved, single, cross []float64
 	var attemptSum, attemptN int
 	var delaySum int64
 	for _, r := range records {
@@ -136,6 +142,11 @@ func Summarize(run string, cfg any, startedAt time.Time, elapsed time.Duration, 
 		}
 		if r.Status == StatusReserved {
 			reserved = append(reserved, ms(r.Latency))
+			if r.CrossShard {
+				cross = append(cross, ms(r.Latency))
+			} else {
+				single = append(single, ms(r.Latency))
+			}
 			d := r.StartSlot - r.RequestedSlot
 			delaySum += d
 			s.MaxDelaySlots = max(s.MaxDelaySlots, d)
@@ -149,7 +160,10 @@ func Summarize(run string, cfg any, startedAt time.Time, elapsed time.Duration, 
 	}
 	if len(reserved) > 0 {
 		s.MeanDelaySlots = round3(float64(delaySum) / float64(len(reserved)))
+		s.CrossShardReserved = round3(float64(len(cross)) / float64(len(reserved)))
 	}
+	s.LatencySingle = latencyOf(single)
+	s.LatencyCross = latencyOf(cross)
 	s.LatencyAll = latencyOf(all)
 	s.LatencyReserved = latencyOf(reserved)
 	return s
@@ -187,12 +201,14 @@ func HumanSummary(s Summary) string {
   latency all      p50 %.1f  p95 %.1f  p99 %.1f  max %.1f ms
   latency reserved p50 %.1f  p95 %.1f  p99 %.1f  max %.1f ms
   attempts mean %.3f max %d, delay slots mean %.3f max %d
+  cross-shard %.1f%% of reserved; p50/p99 single-shard %.1f/%.1f ms, cross-shard %.1f/%.1f ms
 `,
 		s.Run, s.OfferedRPS, s.AchievedRPS, s.ElapsedSec, s.Planned, s.Sent, s.Answered,
 		c[StatusReserved], c[StatusConflict], c[StatusUnavailable], c[StatusInvalid], c[StatusDropped], c[StatusTransportError], s.HotRequests,
 		s.LatencyAll.P50, s.LatencyAll.P95, s.LatencyAll.P99, s.LatencyAll.Max,
 		s.LatencyReserved.P50, s.LatencyReserved.P95, s.LatencyReserved.P99, s.LatencyReserved.Max,
-		s.MeanAttempts, s.MaxAttempts, s.MeanDelaySlots, s.MaxDelaySlots)
+		s.MeanAttempts, s.MaxAttempts, s.MeanDelaySlots, s.MaxDelaySlots,
+		100*s.CrossShardReserved, s.LatencySingle.P50, s.LatencySingle.P99, s.LatencyCross.P50, s.LatencyCross.P99)
 }
 
 func ms(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }

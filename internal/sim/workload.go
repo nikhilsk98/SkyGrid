@@ -21,7 +21,17 @@ type WorkloadConfig struct {
 	CrossRegionRatio float64 // probability that `to` is in a different region than `from`
 	HotSpot          bool    // aim HotFraction of requests at HotRegion
 	Seed             uint64
+
+	// Cross-shard mode is on when ShardOfRegion is set (index = region_id).
+	// It replaces CrossRegionRatio: with probability CrossShardRatio the path
+	// crosses shards, otherwise it stays inside the origin's region (so on
+	// one shard).
+	CrossShardRatio float64
+	ShardOfRegion   []int
 }
+
+// crossShardTries bounds the draws for a cross-shard destination.
+const crossShardTries = 50
 
 // Item is one generated request, without its start slot (that depends on
 // the wall clock at send time).
@@ -37,6 +47,10 @@ type Workload struct {
 	g   *grid.Grid
 	cfg WorkloadConfig
 	rng *rand.Rand
+
+	// Fallbacks counts cross-shard draws that found no cross-shard
+	// destination (for example with one shard) and used the last draw.
+	Fallbacks int
 }
 
 // NewWorkload returns a generator seeded from cfg.Seed.
@@ -49,6 +63,12 @@ func NewWorkload(g *grid.Grid, cfg WorkloadConfig) (*Workload, error) {
 	}
 	if cfg.HotSpot && int(HotRegion) >= g.RegionCount() {
 		return nil, fmt.Errorf("sim: hot region %d does not exist (grid has %d regions)", HotRegion, g.RegionCount())
+	}
+	if cfg.ShardOfRegion != nil && (cfg.CrossShardRatio < 0 || cfg.CrossShardRatio > 1) {
+		return nil, fmt.Errorf("sim: cross_shard_ratio must be in [0, 1], got %v", cfg.CrossShardRatio)
+	}
+	if cfg.ShardOfRegion != nil && len(cfg.ShardOfRegion) != g.RegionCount() {
+		return nil, fmt.Errorf("sim: cross-shard mode needs a shard for each of %d regions, got %d", g.RegionCount(), len(cfg.ShardOfRegion))
 	}
 	// PCG with a fixed second word: the same seed always gives the same stream.
 	rng := rand.New(rand.NewPCG(cfg.Seed, 0x5ca1ab1e)) // #nosec G404 -- load generation, not security
@@ -64,6 +84,14 @@ func (w *Workload) Next() Item {
 	if w.cfg.HotSpot && w.rng.Float64() < HotFraction {
 		it.Hot = true
 		it.To = w.cellIn(HotRegion)
+		return it
+	}
+	if w.cfg.ShardOfRegion != nil {
+		if w.rng.Float64() < w.cfg.CrossShardRatio {
+			it.To = w.crossShardTo(it.From)
+		} else {
+			it.To = w.cellIn(fromRegion)
+		}
 		return it
 	}
 	if w.g.RegionCount() > 1 && w.rng.Float64() < w.cfg.CrossRegionRatio {
@@ -95,4 +123,38 @@ func (w *Workload) otherRegion(r grid.RegionID) grid.RegionID {
 		o++
 	}
 	return o
+}
+
+// crossShardTo draws destinations until the L path from `from` touches two
+// or more shards.
+func (w *Workload) crossShardTo(from grid.Point) grid.Point {
+	var to grid.Point
+	for range crossShardTries {
+		to = w.uniformCell()
+		if w.PathShards(from, to) > 1 {
+			return to
+		}
+	}
+	w.Fallbacks++
+	return to
+}
+
+// PathShards returns how many distinct shards the L path from -> to touches
+// under the configured ShardOfRegion map.
+func (w *Workload) PathShards(from, to grid.Point) int {
+	steps, err := w.g.Path(from, to, 0)
+	if err != nil {
+		return 0
+	}
+	var seen uint64
+	n := 0
+	for _, st := range steps {
+		r, _ := w.g.RegionOfCell(st.Cell)
+		sh := w.cfg.ShardOfRegion[r]
+		if seen&(1<<uint(sh)) == 0 { // #nosec G115 -- shard IDs are small
+			seen |= 1 << uint(sh) // #nosec G115 -- shard IDs are small
+			n++
+		}
+	}
+	return n
 }

@@ -136,3 +136,61 @@ func TestExamplesCappedCountsFull(t *testing.T) {
 		t.Errorf("human report:\n%s", out)
 	}
 }
+
+// splitFlight puts the first half of a path's rows on shard 0 and the rest
+// on shard 1, as a committed cross-shard transaction would.
+func splitFlight(t *testing.T, s *state, txn string, skipShard1 bool) {
+	t.Helper()
+	steps, err := s.g.Path(grid.Point{X: 3, Y: 10}, grid.Point{X: 80, Y: 62}, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, st := range steps {
+		r, _ := s.g.RegionOfCell(st.Cell)
+		shard := 0
+		if i >= len(steps)/2 {
+			if skipShard1 {
+				continue
+			}
+			shard = 1
+		}
+		s.addRow(shard, int32(st.Cell), st.Slot, int32(r), 7, txn)
+	}
+}
+
+func TestCommittedCrossShardTxnIsClean(t *testing.T) {
+	s := newTestState(t)
+	splitFlight(t, s, "x1", false)
+	s.checkDecision("x1", "COMMIT", []int32{0, 1})
+	r := s.finish()
+	if r.ViolationCount() != 0 || r.Counts.CrossShard != 1 || r.Counts.CommitTxns != 1 {
+		t.Fatalf("report %+v", r)
+	}
+}
+
+func TestPartialCommitDetected(t *testing.T) {
+	s := newTestState(t)
+	splitFlight(t, s, "x2", true) // rows only on shard 0
+	s.checkDecision("x2", "COMMIT", []int32{0, 1})
+	s.checkDecision("x3", "COMMIT", []int32{2, 3}) // no rows at all
+	r := s.finish()
+	if count(r, KindPartialCommit) != 2 {
+		t.Fatalf("partial commits %d, report %+v", count(r, KindPartialCommit), r)
+	}
+}
+
+func TestCrossShardRowsWithoutCommitDetected(t *testing.T) {
+	s := newTestState(t)
+	splitFlight(t, s, "x4", false)
+	r := s.finish()
+	if count(r, KindCrossNoCommit) != 1 {
+		t.Fatalf("report %+v", r)
+	}
+	s2 := newTestState(t)
+	splitFlight(t, s2, "x5", false)
+	s2.checkDecision("x5", "ABORT", nil)
+	r2 := s2.finish()
+	if count(r2, KindAbortedHasRows) != 1 || count(r2, KindCrossNoCommit) != 1 {
+		t.Fatalf("report %+v", r2)
+	}
+}

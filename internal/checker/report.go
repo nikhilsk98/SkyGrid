@@ -11,8 +11,8 @@ func WriteHuman(w io.Writer, r *Report) error {
 	c := r.Counts
 	p := func(format string, args ...any) { _, _ = fmt.Fprintf(w, format, args...) }
 
-	p("SkyGrid safety check: %d shards, %d reservations, %d txns, %d flights, %d aborted txns (%d ms)\n",
-		c.Shards, c.Reservations, c.Txns, c.Flights, c.AbortedTxns, r.DurationMS)
+	p("SkyGrid safety check: %d shards, %d reservations, %d txns (%d cross-shard), %d flights, %d COMMIT / %d ABORT decisions (%d ms)\n",
+		c.Shards, c.Reservations, c.Txns, c.CrossShard, c.Flights, c.CommitTxns, c.AbortedTxns, r.DurationMS)
 	p("\nViolations: %d\n", r.ViolationCount())
 	for _, f := range r.Violations {
 		writeFinding(p, f)

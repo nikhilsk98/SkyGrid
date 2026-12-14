@@ -1,0 +1,78 @@
+{
+  "run": "sim",
+  "config": {
+    "url": "http://localhost:8081",
+    "drones": 500,
+    "rate": 50,
+    "duration_sec": 20,
+    "cross_region_ratio": 0.25,
+    "hot_spot": false,
+    "seed": 3,
+    "lead_slots": 5,
+    "workers": 256,
+    "out": "experiments/raw/e5/local-decision/run3/sim",
+    "slot_duration_ms": 1000,
+    "client_timeout_ms": 10000,
+    "cross_shard_ratio": 0.5,
+    "placement": "scattered",
+    "routing_version": 14,
+    "shards_used": 4,
+    "cross_shard_fallbacks": 0
+  },
+  "started_at": "2026-12-14T08:32:52.494601Z",
+  "elapsed_sec": 20.025877541,
+  "planned": 1000,
+  "sent": 1000,
+  "answered": 981,
+  "offered_rps": 50,
+  "achieved_rps": 48.987,
+  "counts": {
+    "CONFLICT": 128,
+    "DROPPED": 0,
+    "INVALID": 0,
+    "RESERVED": 853,
+    "TRANSPORT_ERROR": 19,
+    "UNAVAILABLE": 0
+  },
+  "hot_requests": 0,
+  "latency_all": {
+    "count": 981,
+    "p50_ms": 6.647,
+    "p95_ms": 102.826,
+    "p99_ms": 131.267,
+    "max_ms": 148.473
+  },
+  "latency_reserved": {
+    "count": 853,
+    "p50_ms": 5.428,
+    "p95_ms": 52.5,
+    "p99_ms": 92.233,
+    "max_ms": 143.03
+  },
+  "mean_attempts": 2.067,
+  "max_attempts": 5,
+  "mean_delay_slots": 0.627,
+  "max_delay_slots": 4,
+  "retry_distribution": {
+    "1": 541,
+    "2": 179,
+    "3": 64,
+    "4": 48,
+    "5": 149
+  },
+  "cross_shard_reserved": 0.458,
+  "latency_single_shard": {
+    "count": 462,
+    "p50_ms": 2.351,
+    "p95_ms": 32.995,
+    "p99_ms": 68.006,
+    "max_ms": 118.515
+  },
+  "latency_cross_shard": {
+    "count": 391,
+    "p50_ms": 8.597,
+    "p95_ms": 63.847,
+    "p99_ms": 110.146,
+    "max_ms": 143.03
+  }
+}

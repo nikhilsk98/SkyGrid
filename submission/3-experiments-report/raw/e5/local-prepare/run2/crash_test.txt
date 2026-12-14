@@ -1,0 +1,32 @@
+coordinator exited with 3 after 76 ms; 7 prepared transactions left
+{
+  "crash_point": "prepare",
+  "exit_code": 3,
+  "crash_after_load_ms": 76,
+  "prepared_at_crash": 7,
+  "coordinator_restart_ms": 588,
+  "time_to_resolve_ms": 7056,
+  "recovery_age_threshold_ms": 5000,
+  "recovery_scan_interval_ms": 2000,
+  "resolved_commit_actions": 0,
+  "resolved_rollback_actions": 7,
+  "recovery_decisions_commit": 0,
+  "recovery_decisions_abort": 2,
+  "requests_without_answer": 20,
+  "blocked_cell_slots_upper_bound": 1097,
+  "lock_timeout_409_while_blocked": 1,
+  "requests_sent_while_blocked": 353,
+  "prepared_at_end": 0,
+  "checker_exit": 0,
+  "checker_ok": true,
+  "checker_violations": 0,
+  "checker_counts": {
+    "shards": 4,
+    "reservations": 35365,
+    "txns": 881,
+    "flights": 881,
+    "aborted_txns": 2,
+    "commit_txns": 406,
+    "cross_shard_txns": 406
+  }
+}

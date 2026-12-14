@@ -1,0 +1,56 @@
+{
+ "ok": true,
+ "violations": [
+  {
+   "kind": "double_booking",
+   "count": 0,
+   "examples": []
+  },
+  {
+   "kind": "wrong_region",
+   "count": 0,
+   "examples": []
+  },
+  {
+   "kind": "flight_path_mismatch",
+   "count": 0,
+   "examples": []
+  },
+  {
+   "kind": "flight_without_rows",
+   "count": 0,
+   "examples": []
+  },
+  {
+   "kind": "aborted_txn_has_rows",
+   "count": 0,
+   "examples": []
+  },
+  {
+   "kind": "partial_commit",
+   "count": 0,
+   "examples": []
+  },
+  {
+   "kind": "cross_shard_without_commit",
+   "count": 0,
+   "examples": []
+  },
+  {
+   "kind": "leftover_prepared_txn",
+   "count": 0,
+   "examples": []
+  }
+ ],
+ "warnings": [],
+ "counts": {
+  "shards": 4,
+  "reservations": 191170,
+  "txns": 5613,
+  "flights": 5613,
+  "aborted_txns": 0,
+  "commit_txns": 2608,
+  "cross_shard_txns": 2608
+ },
+ "duration_ms": 127
+}

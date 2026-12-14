@@ -1,0 +1,98 @@
+{
+ "experiment": "e2",
+ "config": "cross-50",
+ "run": 2,
+ "target": "aws",
+ "shards": 4,
+ "placement": "scattered",
+ "users": 100,
+ "rate_per_user": 2.0,
+ "offered_rps": 200.0,
+ "warmup_s": 10,
+ "run_s": 60,
+ "locust_env": {
+  "CROSS_SHARD_RATIO": "0.5"
+ },
+ "window": [
+  1797237461.194795,
+  1797237521.194795
+ ],
+ "reset": {
+  "rolled_back_prepared": 0,
+  "shards": 4
+ },
+ "seed": {
+  "cross_shard_neighbor_pairs": 31,
+  "placement": "scattered",
+  "routing_version": 9,
+  "shards": 4
+ },
+ "server": {
+  "window_s": 60.0,
+  "requests": {
+   "conflict": 7036.429096751464,
+   "invalid": 0.0,
+   "reserved": 4954.952949527977,
+   "unavailable": 0.0
+  },
+  "twopc": {
+   "abort": 26155.874877828108,
+   "commit": 1200.0108505774556
+  },
+  "retries": {
+   "lock_timeout": 5.454505788009042,
+   "shard_error": 0.0,
+   "unique_violation": 35721.05221464923
+  },
+  "shard_txns": {
+   "0": 1795.6530461186258,
+   "1": 1803.2883188311116,
+   "2": 1757.471386592134,
+   "3": 1868.742983339362
+  },
+  "recovery_actions": {
+   "commit": 0.0,
+   "rollback": 0.0
+  },
+  "latency": {
+   "all_p50_ms": 135.23716747725953,
+   "all_p95_ms": 393.59134082356906,
+   "all_p99_ms": 478.7182681647138,
+   "all_count": 11991.382046279441,
+   "single_p50_ms": 62.70800102292169,
+   "single_p95_ms": 231.35839741340905,
+   "single_p99_ms": 295.057789883213,
+   "single_count": 6010.963800010224,
+   "cross_p50_ms": 229.3974872899167,
+   "cross_p95_ms": 444.9044494422527,
+   "cross_p99_ms": 488.9808898884505,
+   "cross_count": 5980.418246269217
+  },
+  "throughput_rps": 199.85636743799068,
+  "reserved_rps": 82.58254915879961
+ },
+ "client_outcomes": {
+  "reserve:cross|200": 1775,
+  "reserve:cross|409": 5223,
+  "reserve:single|200": 4600,
+  "reserve:single|409": 2397
+ },
+ "checker": {
+  "ok": true,
+  "violation_count": 8,
+  "summary": {
+   "ok": true,
+   "warnings": [],
+   "counts": {
+    "shards": 4,
+    "reservations": 171745,
+    "txns": 6375,
+    "flights": 6375,
+    "aborted_txns": 0,
+    "commit_txns": 1775,
+    "cross_shard_txns": 1775
+   },
+   "duration_ms": 439
+  }
+ }
+}

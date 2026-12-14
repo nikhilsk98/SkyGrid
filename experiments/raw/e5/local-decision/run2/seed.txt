@@ -1,0 +1,6 @@
+routing_version 13: scattered placement on 4 shard(s)
+ 0  1  2  3  0
+ 1  2  3  0  1
+ 2  3  0  1  2
+ 3  0  1  2  3
+adjacent region pairs on different shards: 31

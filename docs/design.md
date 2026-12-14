@@ -1,4 +1,4 @@
-# SkyGrid design decisions (Phase 0)
+# SkyGrid design decisions
 
 These are the agreements every component must follow. Change them only by
 team agreement, and update this file when you do.
@@ -66,6 +66,10 @@ same input. Keep this in one shared function with unit tests.
 - Deployment rule: every running coordinator must have a unique
   `coordinator.id`, and a host's clock must not move backwards across a
   coordinator restart. `txn_id` uniqueness depends on both.
+- `coordinator.id: auto` derives the ID from the host name (`c-<hostname>`,
+  other characters replaced by `-`). Replicas of one ECS service share
+  their environment, so the AWS deployment uses `auto`. Each Fargate task has
+  its own host name.
 - Postgres prepared-transaction GID: `skygrid:<txn_id>`.
   The recovery service only touches GIDs starting with `skygrid:`.
 
@@ -149,7 +153,9 @@ random duration in
 
 milliseconds. With the defaults (`10`, `200`) the upper bound is 10 ms before
 attempt 2, then 20, 40, 80, and 160 ms before attempt 6; it never exceeds
-200 ms. There is no wait before the first attempt.
+200 ms. There is no wait before the first attempt. `backoff_base_ms = 0`
+turns backoff off (retries are immediate); experiment E1 uses it as the
+"no backoff" policy.
 
 Attempt budget: `coordinator.max_attempts` is the total number of attempts per
 request, **including the first** (`max_attempts = 1` means no retries). The
@@ -218,6 +224,23 @@ from `deploy/prometheus/targets/*.json`.
   `routing_version` every `coordinator.routing_refresh_ms`, and reload the
   whole table when it changes. A region with status `MIGRATING` is answered
   with `503 region <N> is migrating`.
+
+## 9. Deployment and operations (AWS)
+
+- ECS Fargate, ARM64, one region (us-east-1). The metadata DB and each shard
+  are a Postgres 16 task with ephemeral storage. Coordinators sit behind an
+  ALB; recovery and an `ops` service run alongside (`infra/README.md`).
+- There is no service discovery in the lab account. `infra/scripts/deploy.sh`
+  starts the database tasks first and writes their private IPs into the
+  coordinator, recovery and ops task definitions (`SKYGRID_METADATA_DSN`,
+  `SKYGRID_SHARD_<i>_DSN`). A replaced database task gets a new IP, which
+  needs a redeploy.
+- `cmd/ops` applies the embedded migrations, resets the data between runs
+  (it rolls back leftover `skygrid:` prepared transactions, then truncates),
+  rewrites the routing table and runs the checker. On AWS it is an HTTP
+  service reachable only from the operator's IP.
+- Prometheus and Grafana run on the laptop and scrape the tasks' public IPs
+  (`targets.sh` writes the `file_sd` file).
 
 ## Known limitations
 

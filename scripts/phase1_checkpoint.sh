@@ -9,7 +9,7 @@
 #
 # Usage: make checkpoint1            (30 s at 200 req/s, 1000 drones)
 #        SHORT=1 make checkpoint1    (5 s at 50 req/s, 200 drones; used in CI)
-# Optional: SEED=42 (default)
+# Optional: SEED=42 (default), PORT=8080 (coordinator port; use another if 8080 is taken)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -22,7 +22,10 @@ SEED="${SEED:-42}"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 UNIFORM_DIR="results/phase1-${STAMP}-uniform"
 HOTSPOT_DIR="results/phase1-${STAMP}-hotspot"
-HEALTH_URL="http://localhost:8080/health"
+PORT="${PORT:-8080}"
+BASE_URL="http://localhost:${PORT}"
+HEALTH_URL="${BASE_URL}/health"
+export SKYGRID_COORDINATOR_LISTEN_ADDR=":${PORT}"
 
 COORD_PID=""
 
@@ -50,10 +53,14 @@ start_coordinator() {
   local dir="$1"
   mkdir -p "$dir"
   step "Starting coordinator (log: $dir/coordinator.log)"
-  ./bin/coordinator -serve >"$dir/coordinator.log" 2>&1 &
+  ./bin/coordinator >"$dir/coordinator.log" 2>&1 &
   COORD_PID=$!
   for _ in $(seq 1 30); do
-    if curl -fsS "$HEALTH_URL" >/dev/null 2>&1; then
+    if ! kill -0 "$COORD_PID" 2>/dev/null; then
+      echo "coordinator exited during startup (is port $PORT free?):"; tail -20 "$dir/coordinator.log"
+      return 1
+    fi
+    if [[ "$(curl -fsS "$HEALTH_URL" 2>/dev/null)" == *'"status":"ok"'* ]]; then
       echo "coordinator healthy (pid $COORD_PID)"
       return 0
     fi
@@ -71,7 +78,7 @@ start_coordinator() {
 run_load() {
   local dir="$1"; shift
   step "Simulator: $DURATION at $RATE req/s, $DRONES drones, seed $SEED $*"
-  ./bin/simulator -duration "$DURATION" -rate "$RATE" -drones "$DRONES" -seed "$SEED" -out "$dir" "$@"
+  ./bin/simulator -duration "$DURATION" -rate "$RATE" -drones "$DRONES" -seed "$SEED" -url "$BASE_URL" -out "$dir" "$@"
 }
 
 # run_checker DIR: prints the report and saves it; returns the checker's exit code.
@@ -138,6 +145,11 @@ if [[ -n "${hot_attempts}" ]]; then
   fi
 fi
 
+reserved_of() { grep -c ',RESERVED,' "$1/requests.csv" || true; }
+if [[ "$(reserved_of "$UNIFORM_DIR")" == "0" || "$(reserved_of "$HOTSPOT_DIR")" == "0" ]]; then
+  echo "Phase 1 checkpoint FAILED (a run reserved nothing; check the coordinator log)"
+  exit 1
+fi
 if [[ "$uniform_check" != "0" || "$hotspot_check" != "0" ]]; then
   echo "Phase 1 checkpoint FAILED (checker exit codes: uniform $uniform_check, hotspot $hotspot_check)"
   exit 1

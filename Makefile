@@ -1,4 +1,4 @@
-.PHONY: up down reset verify logs psql-meta psql-shard lint fmt build test docker-build run-coordinator run-simulator check test-integration checkpoint1
+.PHONY: seed-routing up down reset verify logs psql-meta psql-shard lint fmt build test docker-build run-coordinator run-simulator check test-integration checkpoint1
 
 up:
 	docker compose up -d --wait
@@ -32,7 +32,7 @@ lint:
 fmt:
 	golangci-lint fmt ./...
 
-SERVICES := coordinator recovery simulator checker
+SERVICES := coordinator recovery simulator checker seed
 
 # Build every binary into bin/.
 build:
@@ -67,6 +67,10 @@ run-simulator:
 # Verify the safety invariants on every shard (exit 0 clean, 1 violations, 2 error).
 check:
 	go run ./cmd/checker $(ARGS)
+
+# Rewrite routing_table, e.g. make seed-routing ARGS="-shards 2 -placement neighbor".
+seed-routing:
+	go run ./cmd/seed $(ARGS)
 
 # Phase 1 checkpoint: uniform + hot-spot load runs, each followed by the checker.
 # SHORT=1 runs a 5 s version (used in CI). Wipes the dev databases.

@@ -114,4 +114,4 @@ and for malformed JSON or unknown fields:
 `503 {"status":"unavailable","reason":"metadata db unreachable"}`.
 
 ## GET /metrics
-Prometheus format (added in Phase 4). Metric names are fixed in `design.md`.
+Prometheus text format. Metric names are fixed in `design.md` section 7.

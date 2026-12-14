@@ -52,8 +52,17 @@ func (e *decisionLogError) Unwrap() error { return e.err }
 // (docs/design.md section 4). On failure it returns the shard that failed
 // (for 503 reasons) and an error classified like store.Reserve's, or
 // errAbortedByRecovery, or *decisionLogError.
-func (s *Service) twoPhase(ctx context.Context, txn string, droneID int, p plan) (int, error) {
+func (s *Service) twoPhase(ctx context.Context, txn string, droneID int, p plan) (shard int, err error) {
 	gid := txnid.GID(txn)
+	defer func() {
+		var dl *decisionLogError
+		switch {
+		case err == nil:
+			s.d.Metrics.TwoPC("commit")
+		case !errors.As(err, &dl): // an unknown decision is neither
+			s.d.Metrics.TwoPC("abort")
+		}
+	}()
 
 	// Phase 1: prepare on every shard in ascending shard order.
 	touched := make([]int, 0, len(p.shards))

@@ -193,6 +193,14 @@ because flights are written best-effort (section 4).
 | `skygrid_2pc_total` | counter | `outcome` = commit / abort |
 | `skygrid_retries_total` | counter | `reason` = lock_timeout / unique_violation / shard_error |
 | `skygrid_recovery_actions_total` | counter | `action` = commit / rollback |
+| `skygrid_shard_txns_total` | counter | `shard`, `kind` = single / 2pc (committed reservations per shard) |
+
+The coordinator serves them on `GET /metrics`; the recovery service on
+`-metrics-addr` (default `:9101`). A 2PC attempt whose decision is unknown
+(decision log unreachable) counts as neither commit nor abort; retries
+caused by an aborted decision count as `lock_timeout`. Prometheus and
+Grafana run on the laptop (`make obs-up`, profile `obs`), with targets read
+from `deploy/prometheus/targets/*.json`.
 
 ## 8. Placement strategies
 

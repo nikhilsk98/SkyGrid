@@ -106,6 +106,13 @@ type Deps struct {
 	RandN    func(int64) int64 // like math/rand/v2.Int64N
 	Log      *slog.Logger
 	Settings Settings
+
+	// Decisions is the 2PC decision log; required.
+	Decisions DecisionLog
+	// CoordinatorID is written to decision_log.decided_by.
+	CoordinatorID string
+	// Hooks are optional fault-injection callbacks.
+	Hooks Hooks
 }
 
 // Service runs reservations. It is safe for concurrent use if its
@@ -118,7 +125,7 @@ type Service struct {
 func New(d Deps) (*Service, error) {
 	switch {
 	case d.Grid == nil, d.Router == nil, d.Store == nil, d.Flights == nil,
-		d.IDs == nil, d.Clock == nil, d.RandN == nil, d.Log == nil:
+		d.IDs == nil, d.Clock == nil, d.RandN == nil, d.Log == nil, d.Decisions == nil:
 		return nil, errors.New("reserve: every dependency must be set")
 	case d.Settings.MaxAttempts < 1:
 		return nil, errors.New("reserve: MaxAttempts must be at least 1")
@@ -137,6 +144,8 @@ const (
 	failLockTimeout
 	failTaken
 	failShard
+	failAborted // recovery logged ABORT first
+	failMeta    // decision log unreachable
 )
 
 // lastFailure describes the most recent failed attempt.
@@ -217,19 +226,17 @@ func (s *Service) reserve(ctx context.Context, req Request) Result {
 			return Result{Outcome: Unavailable, TxnID: txn, StartSlot: slot, Attempts: attempt,
 				Reason: "routing unavailable: " + err.Error()}
 		}
-		if len(plan.shards) > 1 {
-			return Result{Outcome: Unavailable, TxnID: txn, StartSlot: slot, Attempts: attempt,
-				Shards: plan.shards, CrossShard: true, PathLength: plan.pathLength,
-				Reason: "cross-shard paths not supported until Phase 2"}
-		}
 		shard := plan.shards[0]
-
-		err = s.d.Store.Reserve(ctx, shard, store.Request{
-			TxnID:       txn,
-			DroneID:     req.DroneID,
-			Rows:        plan.rows[shard],
-			LockTimeout: set.LockTimeout,
-		})
+		if len(plan.shards) == 1 {
+			err = s.d.Store.Reserve(ctx, shard, store.Request{
+				TxnID:       txn,
+				DroneID:     req.DroneID,
+				Rows:        plan.rows[shard],
+				LockTimeout: set.LockTimeout,
+			})
+		} else {
+			shard, err = s.twoPhase(ctx, txn, req.DroneID, plan)
+		}
 
 		var taken *store.TakenError
 		var shardErr *store.ShardError
@@ -258,6 +265,10 @@ func (s *Service) reserve(ctx context.Context, req Request) Result {
 			}
 		case errors.As(err, &shardErr):
 			last = lastFailure{kind: failShard, shard: shardErr.ShardID} // retry the same slot
+		case errors.Is(err, errAbortedByRecovery):
+			last = lastFailure{kind: failAborted} // retry the same slot with a new txn
+		case errors.As(err, new(*decisionLogError)):
+			last = lastFailure{kind: failMeta}
 		default:
 			// The store promises typed errors; treat anything else as a shard error.
 			last = lastFailure{kind: failShard, shard: shard}
@@ -276,6 +287,12 @@ func (s *Service) reserve(ctx context.Context, req Request) Result {
 	case failLockTimeout:
 		res.Outcome = Conflict
 		res.Reason = fmt.Sprintf("lock timeout on shard %d", last.shard)
+	case failAborted:
+		res.Outcome = Conflict
+		res.Reason = "transaction aborted (decision log)"
+	case failMeta:
+		res.Outcome = Unavailable
+		res.Reason = "decision log unavailable"
 	default:
 		res.Outcome = Conflict
 		if last.taken != nil && (last.taken.CellID != 0 || last.taken.TimeSlot != 0) {
@@ -290,8 +307,10 @@ func (s *Service) reserve(ctx context.Context, req Request) Result {
 // retryReason is the metric label for a retry (docs/design.md section 7).
 func (f lastFailure) retryReason() string {
 	switch f.kind {
-	case failLockTimeout:
+	case failLockTimeout, failAborted:
 		return "lock_timeout"
+	case failMeta:
+		return "shard_error"
 	case failTaken:
 		return "unique_violation"
 	case failShard:

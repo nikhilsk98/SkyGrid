@@ -139,14 +139,16 @@ func wire(ctx context.Context, cfg *config.Config, g *grid.Grid, log *slog.Logge
 
 	co := cfg.Coordinator
 	svc, err := reserve.New(reserve.Deps{
-		Grid:    g,
-		Router:  rt,
-		Store:   shards,
-		Flights: meta,
-		IDs:     ids,
-		Clock:   time.Now,
-		RandN:   rand.Int64N, // #nosec G404 -- backoff jitter does not need crypto randomness
-		Log:     log,
+		Grid:          g,
+		Router:        rt,
+		Store:         shards,
+		Flights:       meta,
+		IDs:           ids,
+		Clock:         time.Now,
+		RandN:         rand.Int64N, // #nosec G404 -- backoff jitter does not need crypto randomness
+		Log:           log,
+		Decisions:     meta,
+		CoordinatorID: cfg.Coordinator.ID,
 		Settings: reserve.Settings{
 			MaxAttempts:             co.MaxAttempts,
 			LockTimeout:             co.LockTimeout(),

@@ -54,7 +54,7 @@ func TestIntegrationHTTPEndToEnd(t *testing.T) {
 	co := cfg.Coordinator
 	svc, err := reserve.New(reserve.Deps{
 		Grid: g, Router: router.SingleShardRouter{}, Store: st, Flights: meta, IDs: ids,
-		Clock: time.Now, RandN: rand.Int64N, Log: log,
+		Clock: time.Now, RandN: rand.Int64N, Log: log, Decisions: meta, CoordinatorID: "itest",
 		Settings: reserve.Settings{
 			MaxAttempts: maxAttempts, LockTimeout: co.LockTimeout(), BackoffBase: co.BackoffBase(),
 			BackoffMax: co.BackoffMax(), RequestTimeout: co.RequestTimeout(), SlotDuration: cfg.Grid.SlotDuration(),

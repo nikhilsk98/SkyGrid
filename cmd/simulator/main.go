@@ -21,6 +21,7 @@ import (
 
 	"github.com/nikhilsk98/SkyGrid/internal/cli"
 	"github.com/nikhilsk98/SkyGrid/internal/grid"
+	"github.com/nikhilsk98/SkyGrid/internal/metadata"
 	"github.com/nikhilsk98/SkyGrid/internal/sim"
 )
 
@@ -47,6 +48,11 @@ type options struct {
 	Out              string  `json:"out"`
 	SlotDurationMS   int     `json:"slot_duration_ms"`
 	RequestTimeoutMS int     `json:"client_timeout_ms"`
+	CrossShardRatio  float64 `json:"cross_shard_ratio"`
+	Placement        string  `json:"placement,omitempty"`
+	RoutingVersion   int64   `json:"routing_version,omitempty"`
+	ShardsUsed       int     `json:"shards_used,omitempty"`
+	Fallbacks        int     `json:"cross_shard_fallbacks"`
 }
 
 func run(ctx context.Context, args []string, stdout, logOut io.Writer) int {
@@ -64,6 +70,7 @@ func run(ctx context.Context, args []string, stdout, logOut io.Writer) int {
 	leadSlots := fs.Int64("lead-slots", 5, "start_slot = current slot + lead-slots")
 	workers := fs.Int("workers", 256, "maximum requests in flight; ticks with no free worker are dropped")
 	url := fs.String("url", "", "coordinator base URL (default simulator.coordinator_url)")
+	crossShard := fs.Float64("cross-shard-ratio", -1, "if >= 0: fraction of requests whose path crosses shards under the current routing table (overrides -cross-region-ratio); the rest stay inside one region")
 
 	cfg, err := cli.Load(fs, args, configPath)
 	if errors.Is(err, flag.ErrHelp) {
@@ -117,7 +124,16 @@ func run(ctx context.Context, args []string, stdout, logOut io.Writer) int {
 		log.Error("startup failed", slog.Any("error", err))
 		return 1
 	}
-	w, err := sim.NewWorkload(g, sim.WorkloadConfig{Drones: *drones, CrossRegionRatio: *ratio, HotSpot: *hotSpot, Seed: *seed})
+	wc := sim.WorkloadConfig{Drones: *drones, CrossRegionRatio: *ratio, HotSpot: *hotSpot, Seed: *seed, CrossShardRatio: *crossShard}
+	var routing metadata.Routing
+	if *crossShard >= 0 {
+		routing, wc.ShardOfRegion, err = loadRouting(ctx, cfg.Metadata.DSN, g.RegionCount())
+		if err != nil {
+			log.Error("startup failed", slog.Any("error", err))
+			return 1
+		}
+	}
+	w, err := sim.NewWorkload(g, wc)
 	if err != nil {
 		log.Error("startup failed", slog.Any("error", err))
 		return 1
@@ -135,6 +151,8 @@ func run(ctx context.Context, args []string, stdout, logOut io.Writer) int {
 		URL: *url, Drones: *drones, Rate: *rate, DurationSec: duration.Seconds(), CrossRegionRatio: *ratio,
 		HotSpot: *hotSpot, Seed: *seed, LeadSlots: *leadSlots, Workers: *workers, Out: *out,
 		SlotDurationMS: cfg.Grid.SlotDurationMS, RequestTimeoutMS: int(clientTimeout.Milliseconds()),
+		CrossShardRatio: *crossShard, Placement: routing.Placement, RoutingVersion: routing.Version,
+		ShardsUsed: countShards(wc.ShardOfRegion),
 	}
 	log.Info("starting", slog.Any("options", opts))
 
@@ -145,6 +163,7 @@ func run(ctx context.Context, args []string, stdout, logOut io.Writer) int {
 		LeadSlots: *leadSlots, SlotDuration: cfg.Grid.SlotDuration(),
 	}, w, sender)
 	elapsed := time.Since(started)
+	opts.Fallbacks = w.Fallbacks
 
 	summary := sim.Summarize(runName, opts, started, elapsed, *rate, records)
 	if err := writeOutputs(*out, records, summary); err != nil {
@@ -173,4 +192,39 @@ func writeOutputs(dir string, records []sim.Record, summary sim.Summary) error {
 		return err
 	}
 	return os.WriteFile(filepath.Join(dir, "summary.json"), append(data, '\n'), 0o600) // #nosec G703 -- operator-chosen output dir
+}
+
+// loadRouting reads the routing table once for cross-shard mode.
+func loadRouting(ctx context.Context, dsn string, regions int) (metadata.Routing, []int, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	meta, err := metadata.New(ctx, dsn, 1)
+	if err != nil {
+		return metadata.Routing{}, nil, err
+	}
+	defer meta.Close()
+	r, err := meta.LoadRouting(ctx)
+	if err != nil {
+		return metadata.Routing{}, nil, err
+	}
+	shardOf := make([]int, regions)
+	if len(r.Regions) != regions {
+		return metadata.Routing{}, nil, fmt.Errorf("routing table has %d regions, grid has %d", len(r.Regions), regions)
+	}
+	for _, rr := range r.Regions {
+		if rr.RegionID < 0 || rr.RegionID >= regions || rr.ShardID < 0 || rr.ShardID >= 64 {
+			return metadata.Routing{}, nil, fmt.Errorf("bad routing row %+v", rr)
+		}
+		shardOf[rr.RegionID] = rr.ShardID
+	}
+	return r, shardOf, nil
+}
+
+// countShards counts distinct shards in a region map.
+func countShards(shardOf []int) int {
+	seen := map[int]bool{}
+	for _, s := range shardOf {
+		seen[s] = true
+	}
+	return len(seen)
 }

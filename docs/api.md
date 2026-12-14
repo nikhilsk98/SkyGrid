@@ -68,6 +68,9 @@ Possible `reason` values:
 - `lock timeout on shard <N>`: the last attempt hit `lock_not_available`.
 - `start_slot window exhausted`: `start_slot + 1` retries pushed departure
   past `current_slot + max_future_slots`.
+- `transaction aborted (decision log)`: the last attempt was a cross-shard
+  transaction whose commit decision lost to the recovery service's ABORT
+  (or could not be logged, so it was presumed aborted).
 
 In this example a request identical to the one above hit `unique_violation` on every
 attempt, so the fifth attempt started at slot `1795000104` and failed at cell
@@ -79,7 +82,10 @@ attempt, so the fifth attempt started at slot `1795000104` and failed at cell
 ```
 Returned when the final attempt failed with a shard error (unreachable shard
 or connection error), or when the request ran past
-`coordinator.request_timeout_ms` (`"reason": "request timed out"`). From
+`coordinator.request_timeout_ms` (`"reason": "request timed out"`), or when
+the 2PC decision could not be written or read
+(`"reason": "decision log unavailable"`; the outcome is then decided by the
+recovery service). From
 Phase 2 it is also returned while a region is migrating:
 ```json
 { "status": "UNAVAILABLE", "reason": "region 7 is migrating" }

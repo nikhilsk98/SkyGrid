@@ -4,7 +4,9 @@
 //  1. no (cell_id, time_slot) on more than one shard;
 //  2. every row's region_id equals RegionOfCell(cell_id);
 //  3. atomicity: the rows of every flight equal exactly
-//     Path(from, to, start_slot), and an ABORTed txn has no rows;
+//     Path(from, to, start_slot); a txn with a COMMIT decision has rows on
+//     exactly the shards in decision_log.participants; a txn with rows on
+//     two or more shards has a COMMIT decision; an ABORTed txn has no rows;
 //  4. no leftover skygrid:* prepared transactions.
 //
 // Reservations without a flights row are warnings, not violations, because
@@ -28,12 +30,14 @@ import (
 
 // Violation kinds.
 const (
-	KindDoubleBooking  = "double_booking"        // same (cell, slot) on two shards
-	KindWrongRegion    = "wrong_region"          // region_id != RegionOfCell(cell_id)
-	KindFlightMismatch = "flight_path_mismatch"  // flight rows != Path(from, to, start_slot)
-	KindFlightNoRows   = "flight_without_rows"   // a flight with zero reservation rows
-	KindAbortedHasRows = "aborted_txn_has_rows"  // decision_log ABORT but rows exist
-	KindPreparedLeft   = "leftover_prepared_txn" // skygrid:* in pg_prepared_xacts
+	KindDoubleBooking  = "double_booking"             // same (cell, slot) on two shards
+	KindWrongRegion    = "wrong_region"               // region_id != RegionOfCell(cell_id)
+	KindFlightMismatch = "flight_path_mismatch"       // flight rows != Path(from, to, start_slot)
+	KindFlightNoRows   = "flight_without_rows"        // a flight with zero reservation rows
+	KindAbortedHasRows = "aborted_txn_has_rows"       // decision_log ABORT but rows exist
+	KindPartialCommit  = "partial_commit"             // COMMIT decision, rows not on exactly its participants
+	KindCrossNoCommit  = "cross_shard_without_commit" // rows on 2+ shards but no COMMIT decision
+	KindPreparedLeft   = "leftover_prepared_txn"      // skygrid:* in pg_prepared_xacts
 )
 
 // WarnRowsNoFlight is the only warning kind: a txn with rows but no flights row.
@@ -46,7 +50,7 @@ const DefaultMaxExamples = 20
 const (
 	reservationsQuery = `SELECT cell_id, time_slot, region_id, drone_id, txn_id FROM reservations`
 	flightsQuery      = `SELECT txn_id, drone_id, from_cell, to_cell, start_slot, end_slot FROM flights`
-	abortedQuery      = `SELECT txn_id FROM decision_log WHERE decision = 'ABORT'`
+	decisionsQuery    = `SELECT txn_id, decision, participants FROM decision_log`
 	// pg_prepared_xacts is cluster-wide, so only look at this database.
 	preparedQuery = `SELECT gid FROM pg_prepared_xacts WHERE gid LIKE $1 AND database = current_database()`
 )
@@ -56,7 +60,8 @@ const preparedLikePattern = txnid.GIDPrefix + "%"
 
 // violationOrder fixes the order kinds are reported in.
 var violationOrder = []string{
-	KindDoubleBooking, KindWrongRegion, KindFlightMismatch, KindFlightNoRows, KindAbortedHasRows, KindPreparedLeft,
+	KindDoubleBooking, KindWrongRegion, KindFlightMismatch, KindFlightNoRows, KindAbortedHasRows,
+	KindPartialCommit, KindCrossNoCommit, KindPreparedLeft,
 }
 
 // Finding is every occurrence of one kind of problem: the full count and up
@@ -74,6 +79,8 @@ type Counts struct {
 	Txns         int `json:"txns"`
 	Flights      int `json:"flights"`
 	AbortedTxns  int `json:"aborted_txns"`
+	CommitTxns   int `json:"commit_txns"`
+	CrossShard   int `json:"cross_shard_txns"`
 }
 
 // Report is the result of one check.
@@ -129,6 +136,8 @@ type txnInfo struct {
 	droneID   int32
 	mixed     bool // rows disagree on drone_id
 	hasFlight bool
+	shards    uint64 // bit i set = has rows on shard i
+	committed bool   // decision_log says COMMIT
 }
 
 // state is everything learned while scanning.
@@ -181,7 +190,7 @@ func Check(ctx context.Context, g *grid.Grid, meta *pgxpool.Pool, shards map[int
 	if err := s.scanFlights(ctx, meta); err != nil {
 		return nil, fmt.Errorf("checker: metadata: %w", err)
 	}
-	if err := s.scanAborted(ctx, meta); err != nil {
+	if err := s.scanDecisions(ctx, meta); err != nil {
 		return nil, fmt.Errorf("checker: metadata: %w", err)
 	}
 
@@ -209,6 +218,16 @@ func (s *state) finish() *Report {
 		}
 	}
 	s.counts.Txns = len(s.txns)
+	// Rows on two or more shards can only come from COMMIT PREPARED, which
+	// needs a COMMIT decision first.
+	for _, t := range s.txns {
+		if t.shards&(t.shards-1) != 0 {
+			s.counts.CrossShard++
+			if !t.committed {
+				s.add(KindCrossNoCommit, "txn %s has rows on shards %v but no COMMIT decision", t.id, shardList(t.shards))
+			}
+		}
+	}
 
 	r := &Report{Counts: s.counts, Violations: []Finding{}, Warnings: []Finding{}}
 	for _, kind := range violationOrder {
@@ -262,6 +281,9 @@ func (s *state) addRow(shardID int, cell int32, slot int64, region, drone int32,
 	idx := s.txnIdx(txn, drone)
 	t := &s.txns[idx]
 	t.rows++
+	if shardID >= 0 && shardID < 64 {
+		t.shards |= 1 << uint(shardID)
+	}
 	if t.droneID != drone {
 		t.mixed = true
 	}
@@ -372,22 +394,59 @@ func (s *state) checkFlight(txn string, drone, fromCell, toCell int32, startSlot
 	}
 }
 
-// scanAborted reports every ABORTed txn that still has rows.
-func (s *state) scanAborted(ctx context.Context, meta *pgxpool.Pool) error {
-	rows, err := meta.Query(ctx, abortedQuery)
+// scanDecisions checks the decision log against the rows: ABORTed txns have
+// no rows, COMMITted txns have rows on exactly their participants.
+func (s *state) scanDecisions(ctx context.Context, meta *pgxpool.Pool) error {
+	rows, err := meta.Query(ctx, decisionsQuery)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
-	var txn string
+	var txn, decision string
+	var participants []int32
 	for rows.Next() {
-		if err := rows.Scan(&txn); err != nil {
+		if err := rows.Scan(&txn, &decision, &participants); err != nil {
 			return err
 		}
-		s.counts.AbortedTxns++
-		if idx, ok := s.txnIndex[txn]; ok {
-			s.add(KindAbortedHasRows, "txn %s is ABORT in decision_log but has %d rows", txn, s.txns[idx].rows)
-		}
+		s.checkDecision(txn, decision, participants)
 	}
 	return rows.Err()
+}
+
+func (s *state) checkDecision(txn, decision string, participants []int32) {
+	idx, hasRows := s.txnIndex[txn]
+	switch decision {
+	case "ABORT":
+		s.counts.AbortedTxns++
+		if hasRows {
+			s.add(KindAbortedHasRows, "txn %s is ABORT in decision_log but has %d rows", txn, s.txns[idx].rows)
+		}
+	case "COMMIT":
+		s.counts.CommitTxns++
+		var want uint64
+		for _, p := range participants {
+			if p >= 0 && p < 64 {
+				want |= 1 << uint(p)
+			}
+		}
+		var got uint64
+		if hasRows {
+			s.txns[idx].committed = true
+			got = s.txns[idx].shards
+		}
+		if got != want {
+			s.add(KindPartialCommit, "txn %s is COMMIT on shards %v but has rows on shards %v", txn, participants, shardList(got))
+		}
+	}
+}
+
+// shardList expands a shard bit set.
+func shardList(mask uint64) []int {
+	var out []int
+	for i := range 64 {
+		if mask&(1<<uint(i)) != 0 {
+			out = append(out, i)
+		}
+	}
+	return out
 }

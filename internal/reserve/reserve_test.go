@@ -29,6 +29,11 @@ type fakeStore struct {
 	calls   []store.Request
 	shards  []int
 	blockOn int // if > 0, call number blockOn waits for ctx to end
+
+	prepareScript  []error
+	prepares       int
+	commitFailures int
+	events         []string
 }
 
 func (f *fakeStore) Reserve(ctx context.Context, shardID int, req store.Request) error {
@@ -47,7 +52,79 @@ func (f *fakeStore) Reserve(ctx context.Context, shardID int, req store.Request)
 	return nil
 }
 
+// 2PC: prepareScript[i] is the error for Prepare call i; events records
+// every protocol step as "prepare:<shard>", "commit:<shard>", "rollback:<shard>".
+func (f *fakeStore) Prepare(ctx context.Context, shardID int, _ string, req store.Request) error {
+	f.mu.Lock()
+	f.calls = append(f.calls, req)
+	f.shards = append(f.shards, shardID)
+	f.events = append(f.events, fmt.Sprintf("prepare:%d", shardID))
+	i := f.prepares
+	f.prepares++
+	f.mu.Unlock()
+	if i < len(f.prepareScript) {
+		return f.prepareScript[i]
+	}
+	return ctx.Err()
+}
+
+func (f *fakeStore) CommitPrepared(_ context.Context, shardID int, _ string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.events = append(f.events, fmt.Sprintf("commit:%d", shardID))
+	if f.commitFailures > 0 {
+		f.commitFailures--
+		return &store.ShardError{ShardID: shardID, Err: errors.New("blip")}
+	}
+	return nil
+}
+
+func (f *fakeStore) RollbackPrepared(_ context.Context, shardID int, _ string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.events = append(f.events, fmt.Sprintf("rollback:%d", shardID))
+	return nil
+}
+
 func (f *fakeStore) Close() {}
+
+// fakeDecisions is an in-memory decision log.
+type fakeDecisions struct {
+	mu        sync.Mutex
+	stored    map[string]string
+	preset    string // if set, a decision "recovery" logged before the coordinator
+	insertErr error
+	getErr    error
+}
+
+func (f *fakeDecisions) InsertDecision(_ context.Context, txn, d string, _ []int, _ string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.stored == nil {
+		f.stored = map[string]string{}
+	}
+	if f.preset != "" {
+		f.stored[txn] = f.preset
+	}
+	if f.insertErr != nil {
+		return false, f.insertErr
+	}
+	if _, ok := f.stored[txn]; ok {
+		return false, nil
+	}
+	f.stored[txn] = d
+	return true, nil
+}
+
+func (f *fakeDecisions) GetDecision(_ context.Context, txn string) (string, bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.getErr != nil {
+		return "", false, f.getErr
+	}
+	d, ok := f.stored[txn]
+	return d, ok, nil
+}
 
 // fakeFlights records flights and optionally fails.
 type fakeFlights struct {
@@ -74,9 +151,10 @@ type splitRouter struct{}
 func (splitRouter) ShardFor(_ context.Context, region int) (int, error) { return region / 10, nil }
 
 type testEnv struct {
-	svc     *Service
-	store   *fakeStore
-	flights *fakeFlights
+	svc       *Service
+	store     *fakeStore
+	flights   *fakeFlights
+	decisions *fakeDecisions
 }
 
 func newEnv(t *testing.T, script ...error) *testEnv {
@@ -85,16 +163,18 @@ func newEnv(t *testing.T, script ...error) *testEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	env := &testEnv{store: &fakeStore{script: script}, flights: &fakeFlights{}}
+	env := &testEnv{store: &fakeStore{script: script}, flights: &fakeFlights{}, decisions: &fakeDecisions{}}
 	env.svc, err = New(Deps{
-		Grid:    g,
-		Router:  router.SingleShardRouter{},
-		Store:   env.store,
-		Flights: env.flights,
-		IDs:     &seqIDs{},
-		Clock:   fixedClock,
-		RandN:   func(int64) int64 { return 0 }, // no real sleeping
-		Log:     slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Grid:          g,
+		Router:        router.SingleShardRouter{},
+		Store:         env.store,
+		Flights:       env.flights,
+		IDs:           &seqIDs{},
+		Clock:         fixedClock,
+		RandN:         func(int64) int64 { return 0 }, // no real sleeping
+		Log:           slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Decisions:     env.decisions,
+		CoordinatorID: "coord-test",
 		Settings: Settings{
 			MaxAttempts:             5,
 			LockTimeout:             100 * time.Millisecond,
@@ -313,18 +393,6 @@ func TestRequestTimeout(t *testing.T) {
 	res := env.svc.Reserve(context.Background(), apiRequest())
 	if res.Outcome != Unavailable || res.Reason != "request timed out" {
 		t.Fatalf("got %+v", res)
-	}
-}
-
-func TestCrossShardRejectedInPhase1(t *testing.T) {
-	env := newEnv(t)
-	env.svc.d.Router = splitRouter{}
-	res := env.svc.Reserve(context.Background(), apiRequest())
-	if res.Outcome != Unavailable || !strings.Contains(res.Reason, "cross-shard") {
-		t.Fatalf("got %+v", res)
-	}
-	if len(env.store.calls) != 0 {
-		t.Error("store called for a cross-shard path")
 	}
 }
 

@@ -66,30 +66,36 @@ func NewPostgres(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Po
 // Reserve implements Store: BEGIN; set lock_timeout; INSERT all rows; COMMIT.
 // Any error rolls the transaction back.
 func (p *Postgres) Reserve(ctx context.Context, shardID int, req Request) error {
-	pool, known := p.pools[shardID]
-	if !known {
-		return &ShardError{ShardID: shardID, Err: errors.New("unknown shard")}
-	}
-	if pool == nil {
-		return &ShardError{ShardID: shardID, Err: errNotConnected}
+	pool, err := p.pool(shardID)
+	if err != nil {
+		return err
 	}
 	return classify(ctx, shardID, reserveTx(ctx, pool, req))
 }
 
-func reserveTx(ctx context.Context, pool *pgxpool.Pool, req Request) (err error) {
-	cells := make([]int32, len(req.Rows))
-	slots := make([]int64, len(req.Rows))
-	regions := make([]int32, len(req.Rows))
+// columns turns req into the three insert arrays, checking INTEGER ranges.
+func columns(req Request) (cells []int32, slots []int64, regions []int32, err error) {
+	cells = make([]int32, len(req.Rows))
+	slots = make([]int64, len(req.Rows))
+	regions = make([]int32, len(req.Rows))
 	for i, r := range req.Rows {
 		if r.CellID < 0 || r.CellID > math.MaxInt32 || r.RegionID < 0 || r.RegionID > math.MaxInt32 {
-			return fmt.Errorf("row %d: cell %d / region %d out of INTEGER range", i, r.CellID, r.RegionID)
+			return nil, nil, nil, fmt.Errorf("row %d: cell %d / region %d out of INTEGER range", i, r.CellID, r.RegionID)
 		}
 		cells[i] = int32(r.CellID)     // #nosec G115 -- range checked above
 		regions[i] = int32(r.RegionID) // #nosec G115 -- range checked above
 		slots[i] = r.TimeSlot
 	}
 	if req.DroneID < 0 || req.DroneID > math.MaxInt32 {
-		return fmt.Errorf("drone_id %d out of INTEGER range", req.DroneID)
+		return nil, nil, nil, fmt.Errorf("drone_id %d out of INTEGER range", req.DroneID)
+	}
+	return cells, slots, regions, nil
+}
+
+func reserveTx(ctx context.Context, pool *pgxpool.Pool, req Request) (err error) {
+	cells, slots, regions, err := columns(req)
+	if err != nil {
+		return err
 	}
 	lockTimeout := strconv.FormatInt(req.LockTimeout.Milliseconds(), 10) + "ms"
 

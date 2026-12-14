@@ -25,6 +25,12 @@ func skipUnlessIntegration(t *testing.T) { t.Helper(); testdb.SkipUnlessIntegrat
 // cmd/coordinator does.
 func newRealService(t *testing.T, env *testdb.Env, maxAttempts int) (*Service, *grid.Grid) {
 	t.Helper()
+	return newRealServiceAs(t, env, maxAttempts, "itest", router.SingleShardRouter{})
+}
+
+// newRealServiceAs is newRealService with a coordinator ID and router.
+func newRealServiceAs(t *testing.T, env *testdb.Env, maxAttempts int, coordID string, rt router.Router) (*Service, *grid.Grid) {
+	t.Helper()
 	cfg := env.Config
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	g, err := grid.FromConfig(cfg.Grid)
@@ -41,14 +47,14 @@ func newRealService(t *testing.T, env *testdb.Env, maxAttempts int) (*Service, *
 		t.Fatal(err)
 	}
 	t.Cleanup(meta.Close)
-	ids, err := txnid.NewGenerator("itest", nil)
+	ids, err := txnid.NewGenerator(coordID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	co := cfg.Coordinator
 	svc, err := New(Deps{
-		Grid: g, Router: router.SingleShardRouter{}, Store: st, Flights: meta, IDs: ids,
-		Clock: time.Now, RandN: rand.Int64N, Log: log,
+		Grid: g, Router: rt, Store: st, Flights: meta, IDs: ids,
+		Clock: time.Now, RandN: rand.Int64N, Log: log, Decisions: meta, CoordinatorID: coordID,
 		Settings: Settings{
 			MaxAttempts: maxAttempts, LockTimeout: co.LockTimeout(), BackoffBase: co.BackoffBase(),
 			BackoffMax: co.BackoffMax(), RequestTimeout: co.RequestTimeout(), SlotDuration: cfg.Grid.SlotDuration(),

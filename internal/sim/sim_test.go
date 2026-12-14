@@ -217,3 +217,44 @@ func TestSummarizeAndCSV(t *testing.T) {
 		t.Errorf("start_slot/delay columns: %v / %v", rows[2], rows[3])
 	}
 }
+
+func TestCrossShardRatio(t *testing.T) {
+	g, err := grid.New(100, 100, 5, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shardOf := make([]int, 20)
+	for r := range shardOf {
+		shardOf[r] = r % 4
+	}
+	for _, ratio := range []float64{0, 0.5, 1} {
+		w, err := NewWorkload(g, WorkloadConfig{Drones: 10, Seed: 3, CrossShardRatio: ratio, ShardOfRegion: shardOf})
+		if err != nil {
+			t.Fatal(err)
+		}
+		const n = 10000
+		cross := 0
+		for range n {
+			it := w.Next()
+			if w.PathShards(it.From, it.To) > 1 {
+				cross++
+			}
+		}
+		got := float64(cross) / n
+		if got < ratio-0.03 || got > ratio+0.03 {
+			t.Errorf("ratio %v: measured %v", ratio, got)
+		}
+		if w.Fallbacks != 0 {
+			t.Errorf("ratio %v: %d fallbacks", ratio, w.Fallbacks)
+		}
+	}
+	one := make([]int, 20)
+	w, _ := NewWorkload(g, WorkloadConfig{Drones: 10, Seed: 3, CrossShardRatio: 1, ShardOfRegion: one})
+	w.Next()
+	if w.Fallbacks != 1 {
+		t.Errorf("one shard: fallbacks %d, want 1", w.Fallbacks)
+	}
+	if _, err := NewWorkload(g, WorkloadConfig{Drones: 10, CrossShardRatio: 0.5, ShardOfRegion: one[:3]}); err == nil {
+		t.Error("short shard map accepted")
+	}
+}

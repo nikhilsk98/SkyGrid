@@ -9,7 +9,7 @@
 #
 # Usage: make checkpoint1            (30 s at 200 req/s, 1000 drones)
 #        SHORT=1 make checkpoint1    (5 s at 50 req/s, 200 drones; used in CI)
-# Optional: SEED=42 (default), PLACEMENT_ARGS="-shards 1 -placement neighbor", PORT=8080 (coordinator port; use another if 8080 is taken)
+# Optional: SEED=42 (default), PLACEMENT_ARGS="-shards 4 -placement scattered", PORT=8080 (coordinator port; use another if 8080 is taken)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -19,7 +19,7 @@ else
   DURATION=30s RATE=200 DRONES=1000
 fi
 SEED="${SEED:-42}"
-PLACEMENT_ARGS="${PLACEMENT_ARGS:--shards 1 -placement neighbor}"
+PLACEMENT_ARGS="${PLACEMENT_ARGS:--shards 4 -placement scattered}"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 UNIFORM_DIR="results/phase1-${STAMP}-uniform"
 HOTSPOT_DIR="results/phase1-${STAMP}-hotspot"

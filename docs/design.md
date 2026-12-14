@@ -92,6 +92,23 @@ on the shards are the source of truth, and the `flights` table is history.
      coordinator must abort: `ROLLBACK PREPARED` everywhere.
 5. `COMMIT PREPARED 'skygrid:<txn_id>'` on every shard.
 
+Implementation notes (`internal/reserve/twophase.go`):
+- If a prepare fails, `ROLLBACK PREPARED` is also sent to the failing shard,
+  because its PREPARE may have happened before the error was seen; a GID
+  that does not exist counts as rolled back.
+- The decision insert and read run on a context detached from the request
+  (2 s timeout), so a request timeout cannot hide whether the insert
+  happened. If the insert fails, the coordinator reads the stored decision:
+  COMMIT → commit, ABORT or none → roll back (presumed abort); if it cannot
+  read it either, it leaves the prepared transactions to recovery and
+  answers 503 `decision log unavailable`.
+- Once COMMIT is logged the reservation is committed: `COMMIT PREPARED` is
+  retried up to 5 times per shard and never rolled back; leftovers are
+  finished by recovery.
+- An attempt aborted at the decision step is retried on the same slot with a
+  new `txn_id` (retry reason `lock_timeout`); if it was the last attempt the
+  answer is 409 `transaction aborted (decision log)`.
+
 ### Presumed abort and the decision race
 - No decision log entry means the transaction is treated as aborted.
 - The recovery service, before rolling back a stale prepared transaction,
@@ -141,6 +158,13 @@ The whole request, all attempts and backoffs included, is bounded by
    `Path(from, to, start_slot)`, and a `txn_id` whose decision is `ABORT` has
    no rows.
 4. After recovery has run, no `skygrid:*` prepared transactions remain.
+
+For cross-shard transactions the checker also verifies atomicity through the
+decision log, independently of the best-effort `flights` rows: a `txn_id`
+whose decision is `COMMIT` has rows on exactly the shards in
+`decision_log.participants` (`partial_commit` otherwise), and a `txn_id`
+with rows on two or more shards has a `COMMIT` decision
+(`cross_shard_without_commit` otherwise).
 
 Reservations without a `flights` row are a **warning**, not a violation,
 because flights are written best-effort (section 4).

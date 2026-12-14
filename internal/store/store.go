@@ -27,7 +27,7 @@ type Request struct {
 	LockTimeout time.Duration
 }
 
-// Store reserves rows on shards. Phase 2 adds Prepare/CommitPrepared/RollbackPrepared.
+// Store reserves rows on shards, in one transaction or with two-phase commit.
 type Store interface {
 	// Reserve inserts every row of req on shard shardID in one transaction:
 	// either all rows are committed or none are.
@@ -38,6 +38,18 @@ type Store interface {
 	//   - *ShardError: the shard is unknown, unreachable, or failed unexpectedly.
 	//   - context.Canceled / context.DeadlineExceeded, returned unwrapped.
 	Reserve(ctx context.Context, shardID int, req Request) error
+
+	// Prepare is phase one of two-phase commit on one shard: insert req's
+	// rows and PREPARE TRANSACTION gid. Errors are classified like Reserve's.
+	Prepare(ctx context.Context, shardID int, gid string, req Request) error
+
+	// CommitPrepared commits a prepared transaction. A GID that does not
+	// exist returns an error wrapping ErrNotPrepared.
+	CommitPrepared(ctx context.Context, shardID int, gid string) error
+
+	// RollbackPrepared rolls back a prepared transaction; a GID that does
+	// not exist counts as success.
+	RollbackPrepared(ctx context.Context, shardID int, gid string) error
 
 	// Close releases every connection.
 	Close()

@@ -1,5 +1,5 @@
 // Package httpapi serves the coordinator's HTTP API from docs/api.md:
-// POST /reserve and GET /health. It only translates between JSON and
+// POST /reserve and GET /health (and GET /metrics when mounted). It only translates between JSON and
 // internal/reserve; it holds no reservation logic.
 package httpapi
 
@@ -105,6 +105,11 @@ func NewHandler(svc Reserver, health Pinger, log *slog.Logger) *Handler {
 		writeJSON(w, http.StatusNotFound, ErrorResponse{Status: StatusInvalid, Reason: "not found"})
 	})
 	return h
+}
+
+// Handle mounts an extra GET endpoint, e.g. GET /metrics.
+func (h *Handler) Handle(pattern string, handler http.Handler) {
+	h.mux.HandleFunc(pattern, onlyMethod(http.MethodGet, handler.ServeHTTP))
 }
 
 // ServeHTTP implements http.Handler.

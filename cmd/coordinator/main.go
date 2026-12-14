@@ -1,6 +1,6 @@
 // Command coordinator is the stateless reservation service (docs/api.md).
 //
-// By default it serves POST /reserve and GET /health on
+// By default it serves POST /reserve, GET /health and GET /metrics on
 // coordinator.listen_addr until SIGINT or SIGTERM. With -check-config it
 // only loads and validates the config, prints it with passwords redacted,
 // and exits.
@@ -27,6 +27,7 @@ import (
 	"github.com/nikhilsk98/SkyGrid/internal/grid"
 	"github.com/nikhilsk98/SkyGrid/internal/httpapi"
 	"github.com/nikhilsk98/SkyGrid/internal/metadata"
+	"github.com/nikhilsk98/SkyGrid/internal/metrics"
 	"github.com/nikhilsk98/SkyGrid/internal/reserve"
 	"github.com/nikhilsk98/SkyGrid/internal/router"
 	"github.com/nikhilsk98/SkyGrid/internal/store"
@@ -144,8 +145,10 @@ func wire(ctx context.Context, cfg *config.Config, g *grid.Grid, log *slog.Logge
 		return nil, nil, err
 	}
 
+	m := metrics.New()
 	co := cfg.Coordinator
 	svc, err := reserve.New(reserve.Deps{
+		Metrics:       m,
 		Hooks:         hooks,
 		Grid:          g,
 		Router:        rt,
@@ -177,7 +180,9 @@ func wire(ctx context.Context, cfg *config.Config, g *grid.Grid, log *slog.Logge
 		shards.Close()
 		meta.Close()
 	}
-	return httpapi.NewHandler(svc, meta, log), closeAll, nil
+	h := httpapi.NewHandler(svc, meta, log)
+	h.Handle("/metrics", m.Handler())
+	return h, closeAll, nil
 }
 
 // serve runs the HTTP server on ln until ctx is canceled, then stops

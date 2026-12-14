@@ -18,6 +18,7 @@ import (
 
 	"github.com/nikhilsk98/SkyGrid/internal/grid"
 	"github.com/nikhilsk98/SkyGrid/internal/metadata"
+	"github.com/nikhilsk98/SkyGrid/internal/metrics"
 	"github.com/nikhilsk98/SkyGrid/internal/retry"
 	"github.com/nikhilsk98/SkyGrid/internal/router"
 	"github.com/nikhilsk98/SkyGrid/internal/store"
@@ -113,6 +114,8 @@ type Deps struct {
 	CoordinatorID string
 	// Hooks are optional fault-injection callbacks.
 	Hooks Hooks
+	// Metrics is optional (nil = no metrics).
+	Metrics *metrics.Metrics
 }
 
 // Service runs reservations. It is safe for concurrent use if its
@@ -160,6 +163,16 @@ type lastFailure struct {
 func (s *Service) Reserve(ctx context.Context, req Request) Result {
 	start := time.Now()
 	res := s.reserve(ctx, req)
+	s.d.Metrics.Request(res.Outcome.String(), res.CrossShard || len(res.Shards) > 1, time.Since(start))
+	if res.Outcome == Reserved {
+		kind := "single"
+		if res.CrossShard {
+			kind = "2pc"
+		}
+		for _, sh := range res.Shards {
+			s.d.Metrics.ShardTxn(sh, kind)
+		}
+	}
 	s.d.Log.Info("reserve",
 		slog.Int("drone_id", req.DroneID),
 		slog.String("outcome", res.Outcome.String()),
@@ -200,6 +213,7 @@ func (s *Service) reserve(ctx context.Context, req Request) Result {
 	slot := req.StartSlot
 	var last lastFailure
 	var txn string
+	var lastShards []int // shards of the last attempt, for the latency label
 	for attempt := 1; attempt <= set.MaxAttempts; attempt++ {
 		if attempt > 1 {
 			wait := retry.Backoff(attempt, set.BackoffBase, set.BackoffMax, s.d.RandN)
@@ -273,13 +287,17 @@ func (s *Service) reserve(ctx context.Context, req Request) Result {
 			// The store promises typed errors; treat anything else as a shard error.
 			last = lastFailure{kind: failShard, shard: shard}
 		}
+		if attempt < set.MaxAttempts {
+			s.d.Metrics.Retry(last.retryReason())
+		}
+		lastShards = plan.shards
 		s.d.Log.Debug("reserve attempt failed",
 			slog.String("txn_id", txn), slog.Int("attempt", attempt),
 			slog.String("reason", last.retryReason()), slog.Any("error", err))
 	}
 
 	// 4. Budget exhausted: the last failure decides.
-	res := Result{TxnID: txn, StartSlot: slot, Attempts: set.MaxAttempts}
+	res := Result{TxnID: txn, StartSlot: slot, Attempts: set.MaxAttempts, Shards: lastShards}
 	switch last.kind {
 	case failShard:
 		res.Outcome = Unavailable

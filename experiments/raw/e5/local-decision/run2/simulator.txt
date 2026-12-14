@@ -1,0 +1,8 @@
+run sim
+  offered 50.0 req/s, achieved 48.7 req/s over 20.1 s (1000 planned, 1000 sent, 981 answered)
+  reserved 872  conflict 109  unavailable 0  invalid 0  dropped 0  transport errors 19  (hot 0)
+  latency all      p50 6.8  p95 104.0  p99 144.7  max 635.7 ms
+  latency reserved p50 5.7  p95 50.1  p99 116.0  max 145.5 ms
+  attempts mean 2.029 max 5, delay slots mean 0.657 max 4
+  cross-shard 45.3% of reserved; p50/p99 single-shard 2.5/71.6 ms, cross-shard 9.3/141.1 ms
+  results in experiments/raw/e5/local-decision/run2/sim

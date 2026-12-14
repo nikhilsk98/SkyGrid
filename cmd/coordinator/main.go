@@ -137,8 +137,16 @@ func wire(ctx context.Context, cfg *config.Config, g *grid.Grid, log *slog.Logge
 	version, placement := rt.Version()
 	log.Info("routing table loaded", slog.Int64("version", version), slog.String("placement", placement))
 
+	hooks, err := crashHooks(os.Getenv, rand.Float64, os.Exit, log) // #nosec G404 -- fault injection only
+	if err != nil {
+		shards.Close()
+		meta.Close()
+		return nil, nil, err
+	}
+
 	co := cfg.Coordinator
 	svc, err := reserve.New(reserve.Deps{
+		Hooks:         hooks,
 		Grid:          g,
 		Router:        rt,
 		Store:         shards,

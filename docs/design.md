@@ -116,7 +116,22 @@ Implementation notes (`internal/reserve/twophase.go`):
   ON CONFLICT DO NOTHING`, then re-reads the row and follows whatever decision
   is actually stored.
 - Because `txn_id` is the primary key, the coordinator and recovery can never
-  both "win". This prevents a slow-but-alive coordinator from committing on one
+  both "win".
+- `cmd/recovery` scans every shard every `recovery.scan_interval_ms` for
+  `skygrid:*` prepared transactions older than
+  `recovery.prepared_age_threshold_ms`, groups them by GID (participants =
+  the shards where the GID is prepared), claims ABORT, re-reads and applies
+  the stored decision. It is idempotent and skips shards that are down.
+  `recovery -once -min-age 0s` resolves everything immediately (used before
+  the checker in experiment runs).
+- Prepared-transaction GIDs are unique per Postgres cluster, not per
+  database.
+
+### Fault injection
+`CRASH_AFTER=prepare|decision` (with optional `CRASH_PROBABILITY`, default
+1.0) makes the coordinator exit with status 3 right after all shards
+prepared or right after COMMIT was logged. `scripts/crash_test.sh` uses it
+to check that recovery resolves the leftovers and the checker stays clean. This prevents a slow-but-alive coordinator from committing on one
   shard after recovery rolled back another.
 
 ## 5. Conflict and retry policy

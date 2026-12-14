@@ -9,24 +9,19 @@ PROTOCOL_SVG = """
 <svg viewBox="0 0 1100 430" width="100%">
   <defs><marker id="a" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#374151"/></marker></defs>
   <g font-size="19">
-    <rect x="20" y="20" width="160" height="390" rx="10" fill="#eef2ff" stroke="#2563eb"/><text x="100" y="50" text-anchor="middle" font-weight="700">Coordinator</text>
-    <rect x="520" y="20" width="170" height="390" rx="10" fill="#fff7ed" stroke="#f97316"/><text x="605" y="50" text-anchor="middle" font-weight="700">Shards A, B</text>
-    <rect x="910" y="20" width="170" height="390" rx="10" fill="#ecfdf5" stroke="#16a34a"/><text x="995" y="50" text-anchor="middle" font-weight="700">Metadata DB</text>
-    <g font-size="17">
-    <text x="350" y="72" text-anchor="middle">1. INSERT rows;</text><text x="350" y="95" text-anchor="middle">PREPARE TRANSACTION</text>
-    <line x1="180" y1="110" x2="520" y2="110" stroke="#374151" stroke-width="2.5" marker-end="url(#a)"/>
-    <line x1="520" y1="148" x2="180" y2="148" stroke="#374151" stroke-width="2.5" marker-end="url(#a)"/><text x="350" y="174" text-anchor="middle">prepared (locks held)</text>
-    <text x="350" y="214" text-anchor="middle" font-weight="700" fill="#166534">2. INSERT decision_log</text><text x="350" y="237" text-anchor="middle" font-weight="700" fill="#166534">(txn, COMMIT) = commit point</text>
-    <path d="M180,252 L910,252" stroke="#16a34a" stroke-width="3.5" fill="none" marker-end="url(#a)"/>
-    <text x="350" y="318" text-anchor="middle">3. COMMIT PREPARED</text>
-    <line x1="180" y1="330" x2="520" y2="330" stroke="#374151" stroke-width="2.5" marker-end="url(#a)"/>
-    </g>
-    <rect x="705" y="295" width="190" height="110" rx="8" fill="#fff" stroke="#9ca3af" stroke-dasharray="6 4"/>
-    <text x="800" y="322" text-anchor="middle" font-weight="700">Recovery</text>
-    <text x="800" y="348" text-anchor="middle" font-size="15">prepared &gt; 5 s old:</text>
-    <text x="800" y="370" text-anchor="middle" font-size="15">INSERT ABORT (same key)</text>
-    <text x="800" y="392" text-anchor="middle" font-size="15">loser reads the winner</text>
-    <line x1="895" y1="330" x2="910" y2="330" stroke="#9ca3af" stroke-width="2" marker-end="url(#a)"/>
+    <rect x="20" y="20" width="190" height="390" rx="10" fill="#eef2ff" stroke="#2563eb"/><text x="115" y="50" text-anchor="middle" font-weight="700">Coordinator</text>
+    <rect x="455" y="20" width="190" height="390" rx="10" fill="#fff7ed" stroke="#f97316"/><text x="550" y="50" text-anchor="middle" font-weight="700">Shards A, B</text>
+    <rect x="890" y="20" width="190" height="390" rx="10" fill="#ecfdf5" stroke="#16a34a"/><text x="985" y="50" text-anchor="middle" font-weight="700">Metadata DB</text>
+    <line x1="210" y1="95" x2="455" y2="95" stroke="#374151" stroke-width="2.5" marker-end="url(#a)"/><text x="330" y="85" text-anchor="middle">1. INSERT rows; PREPARE TRANSACTION</text>
+    <line x1="455" y1="135" x2="210" y2="135" stroke="#374151" stroke-width="2.5" marker-end="url(#a)"/><text x="330" y="160" text-anchor="middle">prepared (locks held)</text>
+    <path d="M210,205 C500,205 600,205 890,205" stroke="#16a34a" stroke-width="3.5" fill="none" marker-end="url(#a)"/><text x="550" y="195" text-anchor="middle" font-weight="700" fill="#166534">2. INSERT decision_log(txn, COMMIT)  ← commit point</text>
+    <line x1="210" y1="280" x2="455" y2="280" stroke="#374151" stroke-width="2.5" marker-end="url(#a)"/><text x="330" y="270" text-anchor="middle">3. COMMIT PREPARED</text>
+    <rect x="660" y="300" width="215" height="105" rx="8" fill="#fff" stroke="#9ca3af" stroke-dasharray="6 4"/>
+    <text x="767" y="326" text-anchor="middle" font-weight="700">Recovery</text>
+    <text x="767" y="352" text-anchor="middle" font-size="16">prepared &gt; 5 s old:</text>
+    <text x="767" y="374" text-anchor="middle" font-size="16">INSERT ABORT (same key)</text>
+    <text x="767" y="396" text-anchor="middle" font-size="16">loser reads the winner</text>
+    <line x1="875" y1="340" x2="890" y2="300" stroke="#9ca3af" stroke-width="2" marker-end="url(#a)"/>
   </g>
 </svg>"""
 
@@ -56,7 +51,7 @@ def slides_body(n, H) -> str:
 
     s.append("""<div class="title"><h1>SkyGrid</h1>
       <div class="lead">Sharded airspace reservations for delivery drones:<br>2PC, recovery, and what it costs on AWS</div>
-      <p>Nikhil Shivakumar · Aqeel Zaman · Anuj Chobe</p>
+      <p>Nikhil Shivakumar · Anuj Chobe · Aqeel Zaman</p>
       <p class="muted small">github.com/nikhilsk98/SkyGrid</p></div>""")
 
     s.append("""<h2>The problem</h2><div class="cols"><div><ul>
@@ -94,9 +89,9 @@ def slides_body(n, H) -> str:
         s.append(f"""<h2>E1: contention and retries</h2><img class="chart wide" src="../experiments/figures/e1_contention.png"><div><div class="box concl"><b>0 violations</b> in {sum(1 for r in n['r1'] if r['violations'] == 0)}/{len(n['r1'])} runs, up to {f(u500.get('throughput_rps'))} req/s on one hot region. Retrying with a later slot: <b>{f(none.get('reserved_rps'), 1)} → {f(jit.get('reserved_rps'), 1)}</b> reserved/s. Backoff made no difference: conflicts are taken cells, not held locks.</div></div>""")
 
     if m2:
-        c0, c50, c75 = m2.get("cross-0", {}), m2.get("cross-50", {}), m2.get("cross-75", {})
+        c0, c50 = m2.get("cross-0", {}), m2.get("cross-50", {})
         s.append(f"""<h2>E2: what 2PC costs</h2><img class="chart wide" src="../experiments/figures/e2_2pc_cost.png"><div><div class="box concl">At 50% cross-shard, cross-shard requests have a median of <b>{f(c50.get('cross_p50_ms'))} ms</b> against <b>{f(c50.get('single_p50_ms'))} ms</b> single-shard (<b>{f((c50.get('cross_p50_ms') or 0) / (c50.get('single_p50_ms') or 1), 1)}×</b>).</div>
-          <p class="small">Goodput {f(c0.get('reserved_rps'))} → {f(c50.get('reserved_rps'))} reserved/s at 50% cross-shard ({f(c75.get('reserved_rps'))} at 75%), same load: one collision aborts the whole 2PC attempt.</p></div>""")
+          <p class="small">Goodput {f(c0.get('reserved_rps'))} → {f(c50.get('reserved_rps'))} reserved/s at the same load: one collision aborts the whole 2PC attempt.</p></div>""")
     if m3:
         sc, nb = m3.get("scattered", {}), m3.get("neighbor", {})
         s.append(f"""<h2>E3: placement matters</h2><img class="chart wide" src="../experiments/figures/e3_placement.png"><div><div class="box concl">Neighbor placement cut the share of requests needing 2PC from <b>{f(sc.get('cross_share_pct'), 1)}%</b> to <b>{f(nb.get('cross_share_pct'), 1)}%</b>, and p50 from {f(sc.get('all_p50_ms'))} to {f(nb.get('all_p50_ms'))} ms.</div></div>""")

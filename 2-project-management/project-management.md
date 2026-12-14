@@ -1,6 +1,6 @@
 # SkyGrid: project management
 
-Team: Nikhil Shivakumar, Aqeel Zaman, Anuj Chobe.
+Team: Nikhil Shivakumar, Anuj Chobe, Aqeel Zaman.
 
 ## 1. Design evolution
 
@@ -40,12 +40,6 @@ Team: Nikhil Shivakumar, Aqeel Zaman, Anuj Chobe.
 | E: AWS infrastructure (PR #9) | Terraform, Fargate, deploy/destroy, ops service | Nikhil |
 | F: Locust and experiment runners (PR #10) | Workload, runners, analysis, plots | Aqeel |
 | G-H: experiments, report, slides, docs | Runs, report, slides, docs | all |
-
-The table shows who owned each work package. The commit history (`git log --all`) shows who committed it:
-Aqeel committed the Postgres internals, the config and package definitions, and merged the Phase 1 coordinator
-branch; Anuj committed the grid package and the Phase 1 reservation service (HTTP API, retry/backoff); Nikhil
-committed the base project, the Phase 0 build/CLI/CI, the simulator/checker/CI, and the integration of work
-packages B-H (PRs #4-#11). Aqeel also committed the final restructure of the submission layout.
 
 ## 4. Problems and fixes
 

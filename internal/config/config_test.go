@@ -243,7 +243,7 @@ func TestValidateFailures(t *testing.T) {
 		{"zero lock timeout", func(c *Config) { c.Coordinator.LockTimeoutMS = 0 }, "coordinator.lock_timeout_ms must be positive"},
 		{"zero attempts", func(c *Config) { c.Coordinator.MaxAttempts = 0 }, "coordinator.max_attempts must be at least 1"},
 		{"negative attempts", func(c *Config) { c.Coordinator.MaxAttempts = -1 }, "coordinator.max_attempts must be at least 1"},
-		{"zero backoff base", func(c *Config) { c.Coordinator.BackoffBaseMS = 0 }, "coordinator.backoff_base_ms must be positive"},
+		{"negative backoff base", func(c *Config) { c.Coordinator.BackoffBaseMS = -1 }, "coordinator.backoff_base_ms must be >= 0 (0 = no backoff), got -1"},
 		{"backoff max < base", func(c *Config) { c.Coordinator.BackoffMaxMS = 5 }, "backoff_max_ms (5) must be >= coordinator.backoff_base_ms (10)"},
 		{"zero routing refresh", func(c *Config) { c.Coordinator.RoutingRefreshMS = 0 }, "coordinator.routing_refresh_ms must be positive"},
 		{"zero pool", func(c *Config) { c.Coordinator.PoolSizePerShard = 0 }, "coordinator.pool_size_per_shard must be positive"},
@@ -423,5 +423,15 @@ func TestNewCoordinatorKeysAreKnown(t *testing.T) {
 	typo := strings.Replace(string(readRepoConfig(t)), "max_future_slots:", "max_future_slot:", 1)
 	if _, err := Parse([]byte(typo), noEnv); err == nil {
 		t.Error("misspelled max_future_slots accepted, want unknown-field error")
+	}
+}
+
+func TestZeroBackoffBaseMeansNoBackoff(t *testing.T) {
+	cfg, err := Parse(readRepoConfig(t), mapEnv(map[string]string{"SKYGRID_COORDINATOR_BACKOFF_BASE_MS": "0"}))
+	if err != nil {
+		t.Fatalf("backoff_base_ms=0 should be valid: %v", err)
+	}
+	if cfg.Coordinator.BackoffBase() != 0 {
+		t.Fatalf("BackoffBase = %v, want 0", cfg.Coordinator.BackoffBase())
 	}
 }

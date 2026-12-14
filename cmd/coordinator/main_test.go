@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -37,15 +38,17 @@ func TestRunBadConfig(t *testing.T) {
 	}
 }
 
-func TestRunFailsFastWhenShardZeroUnreachable(t *testing.T) {
+func TestRunFailsFastWhenNoShardReachable(t *testing.T) {
 	// Port 1 on localhost refuses connections immediately.
-	t.Setenv("SKYGRID_SHARD_0_DSN", "postgres://u:p@127.0.0.1:1/skygrid?connect_timeout=2")
+	for i := range 4 {
+		t.Setenv(fmt.Sprintf("SKYGRID_SHARD_%d_DSN", i), "postgres://u:p@127.0.0.1:1/skygrid?connect_timeout=2")
+	}
 	var logs bytes.Buffer
 	if code := run(context.Background(), []string{"-config", repoConfig}, io.Discard, &logs); code != 1 {
 		t.Fatalf("exit code %d, want 1; log:\n%s", code, logs.String())
 	}
-	if !strings.Contains(logs.String(), "shard 0") {
-		t.Errorf("log does not name shard 0:\n%s", logs.String())
+	if !strings.Contains(logs.String(), "no shard is reachable") || !strings.Contains(logs.String(), `"shard":0`) {
+		t.Errorf("log does not explain the failure:\n%s", logs.String())
 	}
 }
 

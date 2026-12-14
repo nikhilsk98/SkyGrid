@@ -9,7 +9,7 @@
 #
 # Usage: make checkpoint1            (30 s at 200 req/s, 1000 drones)
 #        SHORT=1 make checkpoint1    (5 s at 50 req/s, 200 drones; used in CI)
-# Optional: SEED=42 (default), PORT=8080 (coordinator port; use another if 8080 is taken)
+# Optional: SEED=42 (default), PLACEMENT_ARGS="-shards 1 -placement neighbor", PORT=8080 (coordinator port; use another if 8080 is taken)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -19,6 +19,7 @@ else
   DURATION=30s RATE=200 DRONES=1000
 fi
 SEED="${SEED:-42}"
+PLACEMENT_ARGS="${PLACEMENT_ARGS:--shards 1 -placement neighbor}"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 UNIFORM_DIR="results/phase1-${STAMP}-uniform"
 HOTSPOT_DIR="results/phase1-${STAMP}-hotspot"
@@ -45,6 +46,9 @@ reset_databases() {
   step "Resetting databases (make reset waits until every container is healthy)"
   make reset
   make verify
+  step "Routing seed: $PLACEMENT_ARGS"
+  # shellcheck disable=SC2086 # word splitting of the flag list is intended
+  ./bin/seed $PLACEMENT_ARGS
 }
 
 # start_coordinator DIR: start in the background, log to DIR/coordinator.log,
@@ -90,10 +94,10 @@ run_checker() {
   return "$code"
 }
 
-# --- 1-2. Clean slate and binaries -------------------------------------------
-reset_databases
+# --- 1-2. Binaries and clean slate -------------------------------------------
 step "Building binaries into bin/"
 make build
+reset_databases
 
 # --- 3. Uniform run ----------------------------------------------------------
 start_coordinator "$UNIFORM_DIR"

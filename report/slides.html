@@ -1,0 +1,96 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>SkyGrid slides</title>
+<style>@page { size: 13.333in 7.5in; margin: 0; }
+:root { --ink:#111827; --muted:#4b5563; --blue:#2563eb; --orange:#f97316; --green:#16a34a; --rule:#d1d5db; --bg:#ffffff; --shade:#eef2ff; --shade2:#ecfdf5; }
+* { box-sizing: border-box; }
+body { margin: 0; font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; color: var(--ink); }
+.slide { width: 13.333in; height: 7.5in; padding: 0.55in 0.7in 0.45in; position: relative; break-after: page; overflow: hidden; background: var(--bg); }
+.slide h1 { font-size: 34pt; margin: 0 0 14pt; letter-spacing: -0.01em; }
+.slide h2 { font-size: 28pt; margin: 0 0 16pt; border-bottom: 3px solid var(--blue); padding-bottom: 6pt; }
+.slide p, .slide li { font-size: 19pt; line-height: 1.35; }
+.slide ul { margin: 0 0 0 22pt; padding: 0; }
+.slide li { margin-bottom: 8pt; }
+.muted { color: var(--muted); }
+.small { font-size: 14pt !important; }
+.foot { position: absolute; bottom: 0.25in; right: 0.7in; font-size: 11pt; color: var(--muted); }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 26pt; align-items: start; }
+.cols3 { display: grid; grid-template-columns: 1.35fr 1fr; gap: 26pt; align-items: start; }
+img.chart { width: 100%; }
+.box { background: var(--shade); border-left: 5px solid var(--blue); padding: 10pt 14pt; font-size: 18pt; margin-top: 10pt; }
+.box.concl { background: var(--shade2); border-left-color: var(--green); }
+table { border-collapse: collapse; width: 100%; font-size: 15pt; }
+th, td { border-bottom: 1px solid var(--rule); padding: 6pt 8pt; text-align: left; }
+th { background: #f3f4f6; }
+td.n { text-align: right; font-variant-numeric: tabular-nums; }
+.big { font-size: 44pt; font-weight: 700; color: var(--blue); }
+.title { display: flex; flex-direction: column; justify-content: center; height: 100%; }
+.title h1 { font-size: 54pt; margin-bottom: 6pt; }
+.title .lead { font-size: 24pt; color: var(--muted); margin-bottom: 30pt; }
+svg text { font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; }
+img.chart.wide { width: 100%; max-height: 4.2in; object-fit: contain; display: block; margin: 0 auto 6pt; }
+</style></head><body><section class="slide"><div class="title"><h1>SkyGrid</h1>
+      <div class="lead">Sharded airspace reservations for delivery drones:<br>2PC, recovery, and what it costs on AWS</div>
+      <p>Nikhil Shivakumar · Anuj Chobe · Aqeel Zaman</p>
+      <p class="muted small">github.com/nikhilsk98/SkyGrid</p></div><div class="foot">SkyGrid · 1/12</div></section><section class="slide"><h2>The problem</h2><div class="cols"><div><ul>
+      <li>Drones reserve every <b>(cell, time slot)</b> on their path before flying</li>
+      <li>100 × 100 grid, 1-second slots, 20 logical regions</li>
+      <li><b>Safety:</b> no two drones ever hold the same cell at the same time, even when coordinators crash</li>
+      <li>Paths cross regions, and regions live on different shards</li></ul></div>
+      <div><div class="box">Why it is interesting: a crisp, checkable invariant, natural hot spots, and partitioned data that forces <b>distributed transactions</b>.</div></div></div><div class="foot">SkyGrid · 2/12</div></section><section class="slide"><h2>Architecture</h2>
+<svg viewBox="0 0 1100 400" width="100%"><g font-size="19">
+  <defs><marker id="b" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#374151"/></marker></defs>
+  <rect x="10" y="160" width="150" height="70" rx="8" fill="#f3f4f6" stroke="#6b7280"/><text x="85" y="192" text-anchor="middle">Locust</text><text x="85" y="214" text-anchor="middle" font-size="15">(laptop)</text>
+  <rect x="220" y="160" width="110" height="70" rx="8" fill="#f3f4f6" stroke="#6b7280"/><text x="275" y="202" text-anchor="middle">ALB</text>
+  <rect x="390" y="100" width="190" height="60" rx="8" fill="#eef2ff" stroke="#2563eb"/><text x="485" y="137" text-anchor="middle">coordinator 1</text>
+  <rect x="390" y="230" width="190" height="60" rx="8" fill="#eef2ff" stroke="#2563eb"/><text x="485" y="267" text-anchor="middle">coordinator 2</text>
+  <g fill="#fff7ed" stroke="#f97316">
+    <rect x="680" y="30" width="150" height="55" rx="8"/><rect x="680" y="100" width="150" height="55" rx="8"/><rect x="680" y="170" width="150" height="55" rx="8"/><rect x="680" y="240" width="150" height="55" rx="8"/></g>
+  <text x="755" y="64" text-anchor="middle">shard 0</text><text x="755" y="134" text-anchor="middle">shard 1</text><text x="755" y="204" text-anchor="middle">shard 2</text><text x="755" y="274" text-anchor="middle">shard 3</text>
+  <rect x="900" y="120" width="190" height="110" rx="8" fill="#ecfdf5" stroke="#16a34a"/><text x="995" y="155" text-anchor="middle">metadata DB</text><text x="995" y="182" text-anchor="middle" font-size="15">routing_table</text><text x="995" y="204" text-anchor="middle" font-size="15">decision_log · flights</text>
+  <rect x="680" y="325" width="150" height="55" rx="8" fill="#fff" stroke="#9ca3af" stroke-dasharray="6 4"/><text x="755" y="359" text-anchor="middle">recovery</text>
+  <rect x="390" y="325" width="190" height="55" rx="8" fill="#fff" stroke="#9ca3af" stroke-dasharray="6 4"/><text x="485" y="359" text-anchor="middle">Prometheus/Grafana</text>
+  <g stroke="#374151" stroke-width="2" marker-end="url(#b)">
+    <line x1="160" y1="195" x2="220" y2="195"/><line x1="330" y1="185" x2="390" y2="135"/><line x1="330" y1="205" x2="390" y2="260"/>
+    <line x1="580" y1="130" x2="680" y2="130"/><line x1="580" y1="260" x2="680" y2="200"/><line x1="580" y1="140" x2="900" y2="170"/></g>
+</g></svg>
+      <p class="small muted">20 regions → N shards through a versioned routing table (scattered or neighbor placement). Coordinators are stateless; Postgres enforces the unique (cell, slot) key on each shard.</p><div class="foot">SkyGrid · 3/12</div></section><section class="slide"><h2>Reservation protocol: 2PC + decision log + recovery race</h2>
+<svg viewBox="0 0 1100 430" width="100%">
+  <defs><marker id="a" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#374151"/></marker></defs>
+  <g font-size="19">
+    <rect x="20" y="20" width="190" height="390" rx="10" fill="#eef2ff" stroke="#2563eb"/><text x="115" y="50" text-anchor="middle" font-weight="700">Coordinator</text>
+    <rect x="455" y="20" width="190" height="390" rx="10" fill="#fff7ed" stroke="#f97316"/><text x="550" y="50" text-anchor="middle" font-weight="700">Shards A, B</text>
+    <rect x="890" y="20" width="190" height="390" rx="10" fill="#ecfdf5" stroke="#16a34a"/><text x="985" y="50" text-anchor="middle" font-weight="700">Metadata DB</text>
+    <line x1="210" y1="95" x2="455" y2="95" stroke="#374151" stroke-width="2.5" marker-end="url(#a)"/><text x="330" y="85" text-anchor="middle">1. INSERT rows; PREPARE TRANSACTION</text>
+    <line x1="455" y1="135" x2="210" y2="135" stroke="#374151" stroke-width="2.5" marker-end="url(#a)"/><text x="330" y="160" text-anchor="middle">prepared (locks held)</text>
+    <path d="M210,205 C500,205 600,205 890,205" stroke="#16a34a" stroke-width="3.5" fill="none" marker-end="url(#a)"/><text x="550" y="195" text-anchor="middle" font-weight="700" fill="#166534">2. INSERT decision_log(txn, COMMIT)  ← commit point</text>
+    <line x1="210" y1="280" x2="455" y2="280" stroke="#374151" stroke-width="2.5" marker-end="url(#a)"/><text x="330" y="270" text-anchor="middle">3. COMMIT PREPARED</text>
+    <rect x="660" y="300" width="215" height="105" rx="8" fill="#fff" stroke="#9ca3af" stroke-dasharray="6 4"/>
+    <text x="767" y="326" text-anchor="middle" font-weight="700">Recovery</text>
+    <text x="767" y="352" text-anchor="middle" font-size="16">prepared &gt; 5 s old:</text>
+    <text x="767" y="374" text-anchor="middle" font-size="16">INSERT ABORT (same key)</text>
+    <text x="767" y="396" text-anchor="middle" font-size="16">loser reads the winner</text>
+    <line x1="875" y1="340" x2="890" y2="300" stroke="#9ca3af" stroke-width="2" marker-end="url(#a)"/>
+  </g>
+</svg>
+      <p class="small">One shard: local transaction. Several shards: PREPARE everywhere, then the decision insert is the commit point. Presumed abort: no decision means ABORT. Recovery and coordinator race on the same primary key, and the loser follows the stored decision.</p><div class="foot">SkyGrid · 4/12</div></section><section class="slide"><h2>AWS deployment (lab account, cost-aware)</h2><div class="cols"><div><ul>
+      <li>ECS Fargate, <b>ARM64</b>, us-east-1</li>
+      <li>Postgres 16 as Fargate tasks: metadata + 4 shards (0.5 vCPU / 1 GB)</li>
+      <li>Coordinators behind an ALB; recovery + ops services</li>
+      <li>No NAT, RDS or service discovery (denied in the lab): DB IPs passed in by a two-stage deploy</li></ul></div>
+      <div><ul><li>Prometheus + Grafana on the laptop scrape the tasks</li>
+      <li>Every session: <code>deploy.sh</code> → experiments → <code>destroy.sh</code> + leftover check, under a <code>trap</code></li>
+      <li>Estimated spend: <b>≈ $0.41 for ~88 min of AWS</b></li></ul></div></div><div class="foot">SkyGrid · 5/12</div></section><section class="slide"><h2>Experiments</h2><table><tr><th class="">#</th><th class="">Question</th><th class="">Where</th></tr><tr><td class="">E1</td><td class="">Correct under contention? Best retry policy?</td><td class="">local</td></tr><tr><td class="">E2</td><td class="">Cost of 2PC vs cross-shard share</td><td class="">AWS</td></tr><tr><td class="">E3</td><td class="">Placement: scattered vs neighbor</td><td class="">AWS</td></tr><tr><td class="">E4</td><td class="">Scaling 1 / 2 / 4 shards</td><td class="">AWS</td></tr><tr><td class="">E5</td><td class="">Coordinator crash mid-2PC</td><td class="">local + AWS</td></tr></table><p class="small">3 repetitions × 60 s per configuration (10 s warm-up), all reported. Server-side Prometheus metrics; an independent checker after every run: <b>54/54 runs clean</b>.</p><div class="foot">SkyGrid · 6/12</div></section><section class="slide"><h2>E1: contention and retries</h2><img class="chart wide" src="../experiments/figures/e1_contention.png"><div><div class="box concl"><b>0 violations</b> in 18/18 runs, up to 682 req/s on one hot region. Retrying with a later slot: <b>45.8 → 70.4</b> reserved/s. Backoff vs immediate retry: no measurable difference (69.4 vs 70.4/s), because the conflicts are taken cells, not held locks.</div></div><div class="foot">SkyGrid · 7/12</div></section><section class="slide"><h2>E2: what 2PC costs</h2><img class="chart wide" src="../experiments/figures/e2_2pc_cost.png"><div><div class="box concl">At 50% cross-shard, cross-shard requests have a median of <b>242 ms</b> against <b>61 ms</b> single-shard (<b>3.9×</b>).</div>
+          <p class="small">Goodput 138 → 84 reserved/s at the same 200 req/s offered: long cross-shard paths collide more, and one collision aborts the whole 2PC attempt.</p></div><div class="foot">SkyGrid · 8/12</div></section><section class="slide"><h2>E3: placement matters</h2><img class="chart wide" src="../experiments/figures/e3_placement.png"><div><div class="box concl">Neighbor placement cut the share of requests needing 2PC from <b>25.1%</b> to <b>19.6%</b>, and p50 from 90 to 86 ms.</div></div><div class="foot">SkyGrid · 9/12</div></section><section class="slide"><h2>E4: scaling with shards</h2><img class="chart wide" src="../experiments/figures/e4_scaling.png"><div><div class="box concl">1 shard + 1 coordinator answered <b>190</b> req/s; 4 shards + 2 coordinators answered <b>422</b> req/s at 600 req/s offered. Median latency 1,831 → 105 ms.</div></div><div class="foot">SkyGrid · 10/12</div></section><section class="slide"><h2>E5: coordinator crash mid-2PC</h2><div class="cols3"><div><img class="chart" src="../experiments/figures/e5_recovery.png"></div>
+      <div><ul class="small"><li>Crash after PREPARE: recovery <b>rolled back</b> all in-doubt transactions in 7.0 s on average</li>
+      <li>Crash after the decision: recovery <b>committed</b> them in 6.1 s</li>
+      <li>Checker clean in 6/6 local runs</li>
+      <li>AWS, one of 2 coordinators stopped: <b>0 failed requests</b>, full strength again in 36 s; checker clean in 3/3 runs</li></ul>
+      <div class="box">Blocking is the price of 2PC: locks stay held for ~threshold + one scan.</div></div></div><div class="foot">SkyGrid · 11/12</div></section><section class="slide"><h2>Lessons, trade-offs and future work</h2><div class="cols"><div><ul>
+      <li><b>Placement beats tuning:</b> fewer cross-shard paths is the cheapest 2PC</li>
+      <li><b>2PC blocks:</b> a dead coordinator holds locks until recovery acts (~6-7 s)</li>
+      <li><b>Retries help, backoff did not:</b> hot-spot conflicts are taken cells, not held locks</li>
+      <li><b>Measure server-side;</b> always destroy (trap + leftover check)</li></ul></div>
+      <div><p><b>Future work</b></p><ul class="small">
+      <li>Load generator inside the VPC; longer runs; diagnose the 4 s p99 tail in E4</li>
+      <li>Online region migration (routing table already has a <i>migrating</i> state)</li>
+      <li>Replicated decision log (metadata DB is a single point of failure)</li>
+      <li>Persistent storage for Postgres tasks; 8+ shards</li></ul></div></div><div class="foot">SkyGrid · 12/12</div></section></body></html>

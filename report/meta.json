@@ -1,0 +1,4 @@
+{
+ "aws_cost": "≈ $0.41 estimated for ~88 min of AWS (3 smoke deploys + one 60-min experiment session), from infra/scripts/cost_estimate.sh",
+ "aws_cost_short": "≈ $0.41 for ~88 min of AWS"
+}

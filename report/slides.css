@@ -1,0 +1,28 @@
+@page { size: 13.333in 7.5in; margin: 0; }
+:root { --ink:#111827; --muted:#4b5563; --blue:#2563eb; --orange:#f97316; --green:#16a34a; --rule:#d1d5db; --bg:#ffffff; --shade:#eef2ff; --shade2:#ecfdf5; }
+* { box-sizing: border-box; }
+body { margin: 0; font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; color: var(--ink); }
+.slide { width: 13.333in; height: 7.5in; padding: 0.55in 0.7in 0.45in; position: relative; break-after: page; overflow: hidden; background: var(--bg); }
+.slide h1 { font-size: 34pt; margin: 0 0 14pt; letter-spacing: -0.01em; }
+.slide h2 { font-size: 28pt; margin: 0 0 16pt; border-bottom: 3px solid var(--blue); padding-bottom: 6pt; }
+.slide p, .slide li { font-size: 19pt; line-height: 1.35; }
+.slide ul { margin: 0 0 0 22pt; padding: 0; }
+.slide li { margin-bottom: 8pt; }
+.muted { color: var(--muted); }
+.small { font-size: 14pt !important; }
+.foot { position: absolute; bottom: 0.25in; right: 0.7in; font-size: 11pt; color: var(--muted); }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 26pt; align-items: start; }
+.cols3 { display: grid; grid-template-columns: 1.35fr 1fr; gap: 26pt; align-items: start; }
+img.chart { width: 100%; }
+.box { background: var(--shade); border-left: 5px solid var(--blue); padding: 10pt 14pt; font-size: 18pt; margin-top: 10pt; }
+.box.concl { background: var(--shade2); border-left-color: var(--green); }
+table { border-collapse: collapse; width: 100%; font-size: 15pt; }
+th, td { border-bottom: 1px solid var(--rule); padding: 6pt 8pt; text-align: left; }
+th { background: #f3f4f6; }
+td.n { text-align: right; font-variant-numeric: tabular-nums; }
+.big { font-size: 44pt; font-weight: 700; color: var(--blue); }
+.title { display: flex; flex-direction: column; justify-content: center; height: 100%; }
+.title h1 { font-size: 54pt; margin-bottom: 6pt; }
+.title .lead { font-size: 24pt; color: var(--muted); margin-bottom: 30pt; }
+svg text { font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; }
+img.chart.wide { width: 100%; max-height: 4.2in; object-fit: contain; display: block; margin: 0 auto 6pt; }

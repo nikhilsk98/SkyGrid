@@ -26,7 +26,7 @@ ul { margin: 2pt 0 4pt 14pt; padding: 0; }
 li { margin: 0 0 1pt; }
 .pb { break-before: page; }
 </style></head><body><h1>SkyGrid: experiments report</h1>
-<div class="sub">Nikhil Shivakumar · Aqeel Zaman · Anuj Chobe · github.com/nikhilsk98/SkyGrid (tag <code>final-submission</code>)</div>
+<div class="sub">Nikhil Shivakumar · Anuj Chobe · Aqeel Zaman · github.com/nikhilsk98/SkyGrid (tag <code>final-submission</code>)</div>
 <p><b>Question.</b> SkyGrid reserves (cell, time slot) paths across Postgres shards, with 2PC and a decision log
 for cross-shard paths and a recovery service for in-doubt transactions. Does it stay correct under contention and crashes,
 and what do sharding and 2PC cost?</p>
@@ -35,14 +35,13 @@ and what do sharding and 2PC cost?</p>
 every shard and the decision log after each run.
 <b>AWS</b> (E2-E5): ECS Fargate ARM64, 5 Postgres 16 tasks (0.5 vCPU/1 GB), 1-2 coordinators behind an ALB, recovery, Locust on a laptop.
 <b>Local</b> (E1, E5 crash points): docker compose on a 10-core laptop.</p>
-<table><tr><th class="">Experiment</th><th class="">Technical question</th><th class="">Primary evidence (mean of 3 runs)</th></tr><tr><td class="">E1 contention, retries</td><td class="">Does a hot spot ever double-book? Which retry policy is best?</td><td class="">0 violations in 18/18 runs (up to 682 req/s on one hot region); retries raised reserved/s 45.8 → 70.4; backoff vs none: no measurable difference</td></tr><tr><td class="">E2 cost of 2PC</td><td class="">What do cross-shard requests cost as their share grows?</td><td class="">cross-shard p50 242 ms vs single-shard 61 ms at 50% (3.9×); goodput 138 → 57 reserved/s from 0 to 75%</td></tr><tr><td class="">E3 placement</td><td class="">Does keeping neighbors together reduce 2PC?</td><td class="">2PC share 25.1% → 19.6%; p50 90 → 86 ms</td></tr><tr><td class="">E4 scaling</td><td class="">How does throughput change with 1/2/4 shards?</td><td class="">answered 190 / 290 / 422 req/s with 300 closed-loop clients (up to 600 req/s); p99 4,934 / 4,815 / 4,240 ms</td></tr><tr><td class="">E5 coordinator failure</td><td class="">Are in-doubt transactions resolved, and how fast?</td><td class="">6/6 local crashes resolved in 6.0-7.1 s; AWS task stop: full strength again in 36 s, checker clean 3/3</td></tr></table>
+<table><tr><th class="">Experiment</th><th class="">Technical question</th><th class="">Primary evidence (mean of 3 runs)</th></tr><tr><td class="">E1 contention, retries</td><td class="">Does a hot spot ever double-book? Which retry policy is best?</td><td class="">0 violations in 18/18 runs (up to 682 req/s on one hot region); retries raised reserved/s 45.8 → 70.4; backoff vs none: no measurable difference</td></tr><tr><td class="">E2 cost of 2PC</td><td class="">What do cross-shard requests cost as their share grows?</td><td class="">cross-shard p50 242 ms vs single-shard 61 ms at 50% (3.9×); goodput 138 → 57 reserved/s from 0 to 75%</td></tr><tr><td class="">E3 placement</td><td class="">Does keeping neighbors together reduce 2PC?</td><td class="">2PC share 25.1% → 19.6%; p50 90 → 86 ms</td></tr><tr><td class="">E4 scaling</td><td class="">How does throughput change with 1/2/4 shards?</td><td class="">answered 190 / 290 / 422 req/s at 600 offered; p99 4,934 / 4,815 / 4,240 ms</td></tr><tr><td class="">E5 coordinator failure</td><td class="">Are in-doubt transactions resolved, and how fast?</td><td class="">6/6 local crashes resolved in 6.0-7.1 s; AWS task stop: full strength again in 36 s, checker clean 3/3</td></tr></table>
 <div class="box"><b class="t">SCOPE</b>One region and AZ; laptop load generator (we quote server-side latency); short trials; small tasks with ephemeral storage.
-Estimated AWS spend: ≈ $0.41 for ~88 min of AWS (3 smoke deploys + one 60-min experiment session), from infra/scripts/cost_estimate.sh.
+Estimated AWS spend: ≈ $0.41 estimated for ~88 min of AWS (3 smoke deploys + one 60-min experiment session), from infra/scripts/cost_estimate.sh.
 Checker: <b>54/54 runs passed with zero violations</b>
 (341,253 reserved flights reconciled across shards and the decision log in the load-test runs).</div>
 <h2>E1: correctness under contention, and the retry policy (local)</h2>
-<p><b>Purpose &amp; trade-off.</b> Correctness must hold on a hot spot; retrying raises the chance a drone gets a slot but costs latency and load.
-<b>Setup.</b> Hot spot: 80% of destinations in region 12. 4 shards, 1 coordinator. Locust at 50/200/500 users × 2 req/s;
+<p><b>Setup.</b> Hot spot: 80% of destinations in region 12. 4 shards, 1 coordinator. Locust at 50/200/500 users × 2 req/s;
 at 200 users, <code>max_attempts=1</code> vs no backoff vs full jitter (5 attempts, 10-200 ms).</p>
 <figure><img src="../experiments/figures/e1_contention.png"><figcaption>Left: reserved/s and conflict share vs. load. Middle and right: reserved/s and p99 by retry policy at 200 users. Bars = mean of 3 runs, dots = runs.</figcaption></figure>
 <table><tr><th class="">Config</th><th class="">answered/s (runs)</th><th class="">reserved/s (runs)</th><th class="">conflict % (runs)</th><th class="n">retries/req</th><th class="n">p50 ms</th><th class="n">p99 ms</th><th class="n">violations</th></tr><tr><td class="">50 users</td><td class="">100 / 100 / 100</td><td class="">31 / 32 / 32</td><td class="">69.4 / 68.5 / 68.5</td><td class="n">3.16</td><td class="n">97</td><td class="n">195</td><td class="n">0</td></tr><tr><td class="">200 users</td><td class="">400 / 400 / 400</td><td class="">69 / 70 / 71</td><td class="">82.8 / 82.4 / 82.2</td><td class="n">3.57</td><td class="n">236</td><td class="n">436</td><td class="n">0</td></tr><tr><td class="">500 users</td><td class="">726 / 702 / 618</td><td class="">95 / 93 / 86</td><td class="">87.0 / 86.8 / 86.0</td><td class="n">3.68</td><td class="n">744</td><td class="n">1,283</td><td class="n">0</td></tr><tr><td class="">200, max_attempts=1</td><td class="">400 / 400 / 400</td><td class="">45 / 46 / 46</td><td class="">88.8 / 88.4 / 88.5</td><td class="n">0.00</td><td class="n">60</td><td class="n">96</td><td class="n">0</td></tr><tr><td class="">200, no backoff</td><td class="">400 / 401 / 400</td><td class="">68 / 70 / 71</td><td class="">83.1 / 82.6 / 82.3</td><td class="n">3.56</td><td class="n">234</td><td class="n">338</td><td class="n">0</td></tr><tr><td class="">200, full jitter</td><td class="">400 / 399 / 400</td><td class="">71 / 69 / 72</td><td class="">82.3 / 82.8 / 82.1</td><td class="n">3.56</td><td class="n">235</td><td class="n">411</td><td class="n">0</td></tr></table>
@@ -54,11 +53,9 @@ nearly all retries were "cell taken" (85,449 / 85,375 per run), not lock timeout
 <div class="box concl"><b class="t">EVIDENCE-BASED CONCLUSION</b><b>0 violations in 18/18 runs</b>, up to 682 req/s with 86.6% of requests in conflict.
 Retrying raised goodput <b>54%</b>; backoff gave no measurable gain.</div>
 <p><b>Limitations.</b> One laptop runs everything, so latencies are inflated; one hot region only.
-<b>Limitations of the analysis.</b> Retry causes come from server counters, not per-request traces; 3 runs per setting.
 <span class="code">Code: <code>experiments/e1/</code>, <code>loadtest/locustfile.py</code>; raw: <code>experiments/raw/e1/</code></span></p>
 <h2>E2: the cost of two-phase commit (AWS)</h2>
-<p><b>Purpose &amp; trade-off.</b> Sharding spreads load, but a cross-shard path holds locks across PREPARE, the decision insert and COMMIT PREPARED.
-<b>Setup.</b> 4 shards (scattered), 2 coordinators, 200 req/s offered. With probability <i>p</i> ∈ {0, 0.25, 0.5, 0.75}
+<p><b>Setup.</b> 4 shards (scattered), 2 coordinators, 200 req/s offered. With probability <i>p</i> ∈ {0, 0.25, 0.5, 0.75}
 the path crosses shards (PREPARE on each participant + decision insert + COMMIT PREPARED).</p>
 <figure><img src="../experiments/figures/e2_2pc_cost.png"><figcaption>Left: server-side median latency of single-shard vs cross-shard requests. Right: overall p99 and reserved/s. Mean of 3 runs, dots = runs.</figcaption></figure>
 <table><tr><th class="">Cross-shard p</th><th class="n">2PC share %</th><th class="">single p50 ms (runs)</th><th class="">cross p50 ms (runs)</th><th class="">p99 ms (runs)</th><th class="">reserved/s (runs)</th><th class="n">conflict %</th><th class="n">2PC aborts/s</th><th class="n">2PC commits/s</th><th class="n">viol.</th></tr><tr><td class="">0%</td><td class="n">0.0</td><td class="">52 / 45 / 43</td><td class="">n/a / n/a / n/a</td><td class="">192 / 197 / 191</td><td class="">137 / 140 / 138</td><td class="n">30.9</td><td class="n">0</td><td class="n">0</td><td class="n">0</td></tr><tr><td class="">25%</td><td class="n">25.2</td><td class="">62 / 67 / 58</td><td class="">170 / 165 / 160</td><td class="">292 / 290 / 291</td><td class="">107 / 108 / 108</td><td class="n">46.0</td><td class="n">211</td><td class="n">13</td><td class="n">0</td></tr><tr><td class="">50%</td><td class="n">49.7</td><td class="">62 / 63 / 60</td><td class="">253 / 229 / 245</td><td class="">489 / 479 / 487</td><td class="">83 / 83 / 88</td><td class="n">57.7</td><td class="n">432</td><td class="n">20</td><td class="n">0</td></tr><tr><td class="">75%</td><td class="n">74.5</td><td class="">53 / 49 / 52</td><td class="">209 / 148 / 185</td><td class="">491 / 485 / 526</td><td class="">57 / 57 / 58</td><td class="n">71.3</td><td class="n">660</td><td class="n">26</td><td class="n">0</td></tr></table>
@@ -69,12 +66,10 @@ as prepared transactions hold locks longer. 0 violations and 0 partial commits i
 <div class="box concl"><b class="t">EVIDENCE-BASED CONCLUSION</b>At 50% cross-shard, a cross-shard reservation's median latency was <b>3.9×</b> the single-shard median
 (242 vs 61 ms). From 0 to 75%, p99 rose 193 → 501 ms and goodput fell
 <b>58%</b>. Keeping paths on one shard (E3) beats making 2PC faster.</div>
-<p><b>Limitations.</b> One AZ; small database tasks.
-<b>Limitations of the analysis.</b> Cross-shard paths are longer, so part of the gap is path length, not 2PC alone.
+<p><b>Limitations.</b> Cross-shard paths are longer, so part of the gap is path length, not 2PC alone.
 <span class="code">Code: <code>experiments/e2/</code>, <code>internal/reserve/twophase.go</code>; raw: <code>experiments/raw/e2/</code></span></p>
 <h2>E3: placement, scattered vs neighbor (AWS)</h2>
-<p><b>Purpose &amp; trade-off.</b> Keeping adjacent regions on one shard avoids 2PC, but a hot block then lands on a single shard.
-<b>Setup.</b> <code>scattered</code> (<i>region</i> mod 4, 31 cross-shard neighbor pairs) vs <code>neighbor</code> (blocks of adjacent regions, 15 pairs).
+<p><b>Setup.</b> <code>scattered</code> (<i>region</i> mod 4, 31 cross-shard neighbor pairs) vs <code>neighbor</code> (blocks of adjacent regions, 15 pairs).
 4 shards, 2 coordinators, 200 req/s, 25% of destinations in another region. Only the routing table changes.</p>
 <figure><img src="../experiments/figures/e3_placement.png"><figcaption>Share of requests that needed 2PC, and p50/p99 latency, per placement. Mean of 3 runs, dots = runs.</figcaption></figure>
 <table><tr><th class="">Placement</th><th class="">2PC share % (runs)</th><th class="">p50 ms (runs)</th><th class="">p99 ms (runs)</th><th class="">reserved/s (runs)</th><th class="n">conflict %</th><th class="n">viol.</th></tr><tr><td class="">scattered</td><td class="">25.7 / 25.2 / 24.3</td><td class="">87 / 96 / 86</td><td class="">295 / 293 / 289</td><td class="">106 / 106 / 108</td><td class="n">46.6</td><td class="n">0</td></tr><tr><td class="">neighbor</td><td class="">20.1 / 18.9 / 19.9</td><td class="">77 / 89 / 92</td><td class="">269 / 289 / 289</td><td class="">109 / 108 / 109</td><td class="n">45.6</td><td class="n">0</td></tr></table>
@@ -84,11 +79,9 @@ Latency differences are within run-to-run spread, since only 5.5% of requests ch
 <div class="box concl"><b class="t">EVIDENCE-BASED CONCLUSION</b>Neighbor placement removed <b>22%</b> of 2PC transactions (25.1% → 19.6% of requests)
 with no code change; at 25% cross-region the latency effect is small (p50 90 → 86 ms).</div>
 <p><b>Limitations.</b> Uniform origins only; a hot block under <code>neighbor</code> was not tested.
-<b>Limitations of the analysis.</b> The latency differences are within run-to-run spread, so we claim no latency effect.
 <span class="code">Code: <code>experiments/e3/</code>, <code>internal/placement/</code>; raw: <code>experiments/raw/e3/</code></span></p>
 <h2>E4: scaling with shards (AWS)</h2>
-<p><b>Purpose &amp; trade-off.</b> More shards spread writes and locks, but on a fixed grid more paths cross shards.
-<b>Setup.</b> Neighbor placement, 25% cross-region, 300 closed-loop clients (up to 600 req/s).
+<p><b>Setup.</b> Neighbor placement, 25% cross-region, 300 closed-loop users × 2 req/s (600 offered).
 1 / 2 / 4 shards in use with 1 / 2 / 2 coordinators.</p>
 <figure><img src="../experiments/figures/e4_scaling.png"><figcaption>Server-side throughput (answered and reserved per second) and latency per setup. Mean of 3 runs, dots = runs.</figcaption></figure>
 <table><tr><th class="">Setup</th><th class="">answered/s (runs)</th><th class="">reserved/s (runs)</th><th class="">p50 ms (runs)</th><th class="">p99 ms (runs)</th><th class="n">2PC share %</th><th class="n">503s</th><th class="n">viol.</th></tr><tr><td class="">1 shard, 1 coord</td><td class="">190 / 188 / 192</td><td class="">101 / 101 / 103</td><td class="">1,911 / 1,858 / 1,723</td><td class="">4,938 / 4,936 / 4,929</td><td class="n">0.0</td><td class="n">0</td><td class="n">0</td></tr><tr><td class="">2 shards, 2 coords</td><td class="">293 / 291 / 286</td><td class="">132 / 130 / 130</td><td class="">198 / 257 / 225</td><td class="">4,822 / 4,798 / 4,825</td><td class="n">13.3</td><td class="n">0</td><td class="n">0</td></tr><tr><td class="">4 shards, 2 coords</td><td class="">427 / 428 / 411</td><td class="">178 / 162 / 155</td><td class="">108 / 103 / 104</td><td class="">4,170 / 4,191 / 4,360</td><td class="n">19.5</td><td class="n">0</td><td class="n">0</td></tr></table>
@@ -99,12 +92,10 @@ with no code change; at 25% cross-region the latency effect is small (p50 90 →
 <div class="box concl"><b class="t">EVIDENCE-BASED CONCLUSION</b>Going from 1 to 4 shards (1 → 2 coordinators) raised sustained throughput <b>2.2×</b>
 (190 → 422 req/s) and cut median latency <b>17×</b> (1,831 → 105 ms).
 Goodput scaled sublinearly (1.6×).</div>
-<p><b>Limitations.</b> One laptop caps offered load (closed-loop clients).
-<b>Limitations of the analysis.</b> Shard and coordinator count are confounded between the first two setups; the p99 tail was not diagnosed.
+<p><b>Limitations.</b> One laptop caps offered load; shard and coordinator count are confounded between the first two setups.
 <span class="code">Code: <code>experiments/e4/</code>; raw: <code>experiments/raw/e4/</code></span></p>
 <h2>E5: coordinator failure (local crash points + AWS task stop)</h2>
-<p><b>Purpose &amp; trade-off.</b> Recovery waits before resolving: waiting longer avoids racing a live coordinator, waiting less shortens blocking.
-<b>Setup.</b> 2PC blocks: after a coordinator dies post-PREPARE, locks stay held until recovery resolves transactions older than 5 s.
+<p><b>Setup.</b> 2PC blocks: after a coordinator dies post-PREPARE, locks stay held until recovery resolves transactions older than 5 s.
 <i>Local</i>: <code>CRASH_AFTER=prepare|decision</code> kills the coordinator on its first cross-shard transaction (50 req/s, 50% cross-shard), 3 runs each.
 <i>AWS</i>: <code>aws ecs stop-task</code> on one of 2 coordinators at 200 req/s, 3 runs.</p>
 <div class="two"><div><figure><img src="../experiments/figures/e5_recovery.png"><figcaption>Time from crash until recovery resolved every in-doubt transaction (local). Dots = runs.</figcaption></figure></div><div>
@@ -115,10 +106,9 @@ Goodput scaled sublinearly (1.6×).</div>
 committed them (6.0-6.1 s), bounded by the 5 s threshold plus one 2 s scan. Only 3 requests
 hit the held locks; the visible cost was 17-21 in-flight requests lost per crash.
 On AWS, SIGTERM let the coordinator drain and the ALB deregister it: 0 client errors, 0 503s, replacement healthy after
-36 s.</p>
+36-36 s.</p>
 <div class="box concl"><b class="t">EVIDENCE-BASED CONCLUSION</b>Recovery resolved <b>23/23</b> in-doubt transactions in
 6 crashes, choosing correctly: rollback without a decision, commit with one. The checker was clean in 6/6 local and
 3/3 AWS runs. 2PC's blocking window was ~6.5 s. A graceful coordinator stop behind the ALB cost <b>0</b> failed requests.</div>
 <p><b>Limitations.</b> Crashes only at the first cross-shard transaction; the AWS stop is graceful, not a hard kill.
-<b>Limitations of the analysis.</b> Metrics from the stopped AWS task after its last scrape are lost; recovery timing is bounded by the 5 s threshold and 2 s scan we configured.
 <span class="code">Code: <code>experiments/e5/</code>, <code>scripts/crash_test.sh</code>, <code>internal/recovery/</code>; raw: <code>experiments/raw/e5/</code></span></p></body></html>

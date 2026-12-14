@@ -17,11 +17,10 @@ compact vehicle for the course topics: partitioning, distributed transactions
 and their blocking behaviour, retries under contention, failure recovery,
 observability and cost-aware cloud deployment.
 
-- **Submission index:** [`README_SUBMISSION.md`](README_SUBMISSION.md) · **Code (component 1):** [`1-code/README.md`](1-code/README.md)
 - **Experiments report (PDF):** [`3-experiments-report/experiments-report.pdf`](3-experiments-report/experiments-report.pdf)
 - **Slides (PDF):** [`5-presentation-slides/slides.pdf`](5-presentation-slides/slides.pdf)
 - **Project management:** [`2-project-management/project-management.md`](2-project-management/project-management.md)
-- **Community engagement:** [Piazza post](https://piazza.com/class/mtjky38bxxi60o/post/1220) · [`4-community-engagement/README.md`](4-community-engagement/README.md)
+- **Community engagement:** [Piazza post](https://piazza.com/class/mtjky38bxxi60o/post/1220)
 - **Design contract:** [`docs/design.md`](docs/design.md) · **API:** [`docs/api.md`](docs/api.md) · **Demo script:** [`docs/demo.md`](docs/demo.md)
 
 ## Architecture
@@ -135,17 +134,12 @@ experiments/    e1..e5 configs, runners, analysis, figures, raw summaries
 scripts/        checkpoint, crash test, fast reset, setup check
 docs/           design, API, demo, lessons-learned notes
 report/         HTML sources and build script for the report and slides
-1-code/                 component 1: where the code and experiment code live
 2-project-management/   project management (md + pdf)
 3-experiments-report/   experiments report PDF and raw per-run data
-4-community-engagement/ Piazza post link
 5-presentation-slides/  slides PDF
-README_SUBMISSION.md    index of the five submission components
 ```
 
 ## Team and ownership
-
-Team: Nikhil Shivakumar · Aqeel Zaman · Anuj Chobe
 
 | Work package | Owner label |
 |---|---|
